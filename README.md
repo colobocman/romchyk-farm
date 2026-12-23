@@ -47,6 +47,9 @@
 - **Лічба до пʼяти** — кожне годування рахується вголос, на святі тваринок
   перераховують ще раз.
 
+> **Голос.** Роботизований системний голос прибрано назовсім. Доки немає
+> записаної озвучки, фрази видно в хмаринці, а озвучені лише звуки тварин.
+
 ## Запуск локально
 
 ```sh
@@ -67,9 +70,9 @@ wrong taps get a gentle spoken correction and the right target glows.
 
 - Single static `index.html`: vanilla JS, Canvas 2D, no build step, no
   external assets, no audio files.
-- Ukrainian voiceover via the browser's speech synthesis (prefers the
-  "Lesya" uk-UA voice on Apple devices); every line is mirrored by an
-  on-screen text bubble, so the game works fully muted.
+- Ukrainian lines are shown in an on-screen text bubble. The browser's
+  speech synthesis is removed on purpose (it sounded awful) and must not
+  return, not even as a fallback; recorded clips will plug into `Voice.say`.
 - Procedural WebAudio music and SFX, unlocked by the PLAY tap (iOS-safe).
 - Mobile-first: portrait and landscape layouts, touch + mouse + keyboard,
   DPR-aware canvas (capped at 2), generous tap targets.

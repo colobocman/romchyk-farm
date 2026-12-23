@@ -409,14 +409,12 @@ const Music = {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    // Cancel speech so iOS does not jam its queue on a paused utterance.
     Voice.stop();
     if (actx) actx.suspend();
   } else {
     // Resume even when muted: masterGain at 0 keeps it silent, and the
     // context state stays consistent for a later unmute.
     if (actx && game.state !== 'title') actx.resume();
-    if (window.speechSynthesis) { try { speechSynthesis.resume(); } catch (e) { /* ignore */ } }
   }
 });
 
@@ -434,77 +432,20 @@ function bubble(text) {
   bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), ms);
 }
 
-const EMOTIONS = {
-  calm:    { rate: 0.95, pitch: 1.05 },
-  warm:    { rate: 1.0,  pitch: 1.1 },
-  excited: { rate: 1.1,  pitch: 1.2 },
-  fun:     { rate: 1.15, pitch: 1.15 },
-};
-
+// The robotic system voice (speechSynthesis) is removed on purpose and must not
+// come back, not even as a fallback. Until real recordings exist the lines are
+// shown in the bubble only. When they do: play the clip for `text` here, honouring
+// force (interrupt), queue (after the current one) and emotion, and call
+// Music.duck(true/false) around it.
 const Voice = {
-  v: null, speaking: false, queue: [], gen: 0, log: [],
-  pickVoice() {
-    if (!window.speechSynthesis) return;
-    const vs = speechSynthesis.getVoices();
-    const uk = vs.filter((x) => (x.lang && x.lang.toLowerCase().startsWith('uk')) || /lesya/i.test(x.name));
-    this.v = uk.find((x) => /enhanced|premium|покращ/i.test(x.name + ' ' + (x.voiceURI || '')))
-      || uk.find((x) => /lesya/i.test(x.name)) || uk[0] || null;
-  },
-  // Policy: bubble always shows; voice drops the line if busy unless
-  // force (interrupt) or queue (speak after current) is requested.
-  say(text, { force = false, queue = false, emotion = 'warm' } = {}) {
+  log: [],
+  say(text) {
     bubble(text);
     this.log.push(text);
     if (this.log.length > 30) this.log.shift();
-    if (muted || !window.speechSynthesis) return;
-    if (this.speaking && !force && !queue) return;
-    if (force) {
-      this.stop();
-      this.queue.push({ text, emotion });
-      // iOS quirk: speak() right after cancel() is sometimes swallowed —
-      // give the synthesizer one macrotask to settle.
-      setTimeout(() => { if (!this.speaking && this.queue.length) this.pump(); }, 60);
-      return;
-    }
-    this.queue.push({ text, emotion });
-    if (!this.speaking) this.pump();
   },
-  pump() {
-    const item = this.queue.shift();
-    if (!item) { this.speaking = false; Music.duck(false); return; }
-    this.speaking = true;
-    Music.duck(true);
-    const myGen = this.gen;
-    const u = new SpeechSynthesisUtterance(item.text);
-    u.lang = 'uk-UA';
-    if (this.v) u.voice = this.v;
-    const em = EMOTIONS[item.emotion] || EMOTIONS.warm;
-    u.rate = em.rate; u.pitch = em.pitch;
-    let done = false;
-    const finish = () => {
-      if (done || myGen !== this.gen) return;
-      done = true;
-      clearTimeout(fallback);
-      this.pump();
-    };
-    // onend is unreliable on some browsers — back it up with a timer.
-    const fallback = setTimeout(finish, 1500 + item.text.length * 130);
-    u.onend = finish;
-    u.onerror = finish;
-    try { speechSynthesis.speak(u); } catch (e) { finish(); }
-  },
-  stop() {
-    this.gen++;
-    this.queue.length = 0;
-    this.speaking = false;
-    if (window.speechSynthesis) speechSynthesis.cancel();
-    Music.duck(false);
-  },
+  stop() { Music.duck(false); },
 };
-if (window.speechSynthesis) {
-  Voice.pickVoice();
-  speechSynthesis.onvoiceschanged = () => Voice.pickVoice();
-}
 
 /* ============================== Game state ============================== */
 
@@ -664,6 +605,8 @@ function setPhase(phase) {
 }
 
 function moveHelperTo(pos, frac) {
+  // Positions tied to an entity are re-read every frame (see updateHelper), so
+  // this target only matters for strolls over plain ground.
   helper.target = frac ? { fx: pos.x, fy: pos.y } : { fx: pos.x / worldW, fy: pos.y / worldH };
 }
 
@@ -966,12 +909,22 @@ window.addEventListener('keydown', (e) => {
   const dir = KEYMAP[e.code];
   if (dir) { helper.keys[dir] = true; helper.target = null; e.preventDefault(); }
 });
+// A key released while the window is not focused would otherwise stay "pressed".
+window.addEventListener('blur', () => { helper.keys = {}; });
 window.addEventListener('keyup', (e) => {
   const dir = KEYMAP[e.code];
   if (dir) helper.keys[dir] = false;
 });
 
 /* ============================== Update ============================== */
+
+// Where the current errand leads, in today's screen layout (null when strolling).
+function errandPos() {
+  if (!request) return null;
+  if (request.phase === 'goingToFood') return PX(spotByFood(request.food.key).def.pos);
+  if (request.phase === 'goingToAnimal') return PX(request.animal.def.pos);
+  return null;
+}
 
 function updateHelper(dt) {
   const hp = helperPos();
@@ -983,7 +936,13 @@ function updateHelper(dt) {
     const m = Math.hypot(vx, vy) || 1;
     vx = (vx / m) * helper.speed;
     vy = (vy / m) * helper.speed;
-  } else if (helper.target) {
+  } else {
+    // The errand itself is the route: rotating the phone or nudging the arrows
+    // must never leave the cart standing with nowhere to go.
+    const goal = errandPos();
+    if (goal) moveHelperTo(goal);
+  }
+  if (!(vx || vy) && helper.target) {
     const tx = helper.target.fx * worldW, ty = helper.target.fy * worldH;
     const d = dist(hp.x, hp.y, tx, ty);
     if (d < 5) {
