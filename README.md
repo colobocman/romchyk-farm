@@ -44,11 +44,14 @@
   морквинку!»
 - **Звуки тварин** — міні-завдання «Хто сказав му-у?»
 - **Кольори** — міні-завдання «Знайди помаранчеву морквинку!»
+- **Літери** — двічі за раунд на грядках стають три таблички: «Знайди букву О!».
+  Спершу 16 найуживаніших букв від простих форм, кожна нова чергується зі знайомою.
 - **Лічба до пʼяти** — кожне годування рахується вголос, на святі тваринок
   перераховують ще раз.
 
 > **Голос.** Роботизований системний голос прибрано назовсім. Доки немає
-> записаної озвучки, фрази видно в хмаринці, а озвучені лише звуки тварин.
+> записаної озвучки, фрази видно в хмаринці, а озвучені лише звуки тварин і
+> букви (`letters-voice.js`, записи з «Гонщика», збирає `tools/build_voice.py`).
 
 ## Запуск локально
 
@@ -69,7 +72,7 @@ confetti celebration, then a new round starts. There is no way to lose:
 wrong taps get a gentle spoken correction and the right target glows.
 
 - Single static `index.html`: vanilla JS, Canvas 2D, no build step, no
-  external assets, no audio files.
+  external assets; letter recordings live in `letters-voice.js`.
 - Ukrainian lines are shown in an on-screen text bubble. The browser's
   speech synthesis is removed on purpose (it sounded awful) and must not
   return, not even as a fallback; recorded clips will plug into `Voice.say`.

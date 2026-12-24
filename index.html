@@ -231,7 +231,12 @@ const UA = {
   fedAll: 'Пʼять тваринок нагодовано! Ура!',
   again: 'Граємо ще! Хто тепер голодний?',
   sunTap: 'Сонечко сміється!',
+  findLetter: (ch) => `Знайди букву ${ch}!`,
+  letterIs: (ch) => `Це буква ${ch}!`,
 };
+
+// The 16 most used Ukrainian letters, simple shapes first.
+const LETTERS = 'ОАМТНРСІКЛПЕВИДУ'.split('');
 
 /* ============================== Canvas & layout ============================== */
 
@@ -444,7 +449,70 @@ const Voice = {
     this.log.push(text);
     if (this.log.length > 30) this.log.shift();
   },
-  stop() { Music.duck(false); },
+  stop() { Letters.stop(); Music.duck(false); },
+};
+
+// Letter tasks do have real recordings (letters-voice.js). A line is put together
+// from pieces: 'Знайди букву' + 'К' + 'К'. If the file is not here yet, the task
+// still works: the wanted letter is shown on the card.
+const Letters = {
+  run: 0, nodes: [], cache: {},
+  // How many letters were found so far; the next new letter follows from it.
+  found: (() => {
+    try { return Math.max(0, parseInt(localStorage.getItem('rf_letters'), 10) || 0); }
+    catch (e) { return 0; }
+  })(),
+  save() {
+    this.found++;
+    try { localStorage.setItem('rf_letters', String(this.found)); } catch (e) { /* private mode */ }
+  },
+  // Each new letter is followed by a review of an earlier one; later on all of them mix.
+  next() {
+    const i = this.found >> 1;
+    if (i >= LETTERS.length) return pick(LETTERS);
+    return this.found % 2 && i > 0 ? LETTERS[randi(0, i - 1)] : LETTERS[i];
+  },
+  stop() {
+    this.run++;
+    this.nodes.forEach((n) => { try { n.onended = null; n.stop(); } catch (e) { /* already over */ } });
+    this.nodes = [];
+  },
+  clip(key, take) {
+    const all = (window.LETTER_CLIPS || {})[key];
+    if (!all) return Promise.resolve(null);
+    const n = take % all.length, id = key + n;
+    if (!this.cache[id]) {
+      this.cache[id] = new Promise((ok) => {
+        const bin = atob(all[n]), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        actx.decodeAudioData(bytes.buffer, ok, () => ok(null)); // callback form for old Safari
+      });
+    }
+    return this.cache[id];
+  },
+  say(keys) {
+    this.stop();
+    if (!actx || muted) return;
+    const run = this.run, take = randi(0, 2);
+    Promise.all(keys.map((k, i) => this.clip(k, take + (i && k === keys[i - 1] ? 1 : 0)))).then((bufs) => {
+      if (run !== this.run || muted) return;
+      let t = actx.currentTime + 0.03;
+      bufs.forEach((buf, i) => {
+        if (!buf) return;
+        if (i && keys[i] === keys[i - 1]) t += 0.25;
+        const src = actx.createBufferSource();
+        src.buffer = buf;
+        src.connect(masterGain);
+        src.start(t);
+        this.nodes.push(src);
+        t += buf.duration;
+      });
+      const last = this.nodes[this.nodes.length - 1];
+      if (!last) return;
+      Music.duck(true);
+      last.onended = () => { if (run === this.run) Music.duck(false); };
+    });
+  },
 };
 
 /* ============================== Game state ============================== */
@@ -711,6 +779,8 @@ function finishFeeding() {
   request = null;
   if (game.fed >= GOAL_FED) {
     after(1.6, startCelebration);
+  } else if (game.fed === 1 || game.fed === 3) {
+    after(2.2, startLetterTask);
   } else if ((game.fed === 2 || game.fed === 4) && game.miniTypes.length && Math.random() < 0.75) {
     after(2.2, startMiniTask);
   } else {
@@ -736,6 +806,73 @@ function startMiniTask() {
   }
 }
 
+// Three wooden signs with letters stand on the food beds; tap the wanted one.
+function startLetterTask() {
+  const ch = Letters.next();
+  // Wrong options come from the letters met so far, plus a few that come next.
+  const pool = LETTERS.slice(0, clamp((Letters.found >> 1) + 3, 4, LETTERS.length)).filter((l) => l !== ch);
+  const letters = shuffle([ch, ...shuffle(pool).slice(0, 2)]);
+  const places = shuffle(spots).slice(0, 3);
+  miniTask = { type: 'letter', ch, t: 0, signs: letters.map((l, i) => ({ ch: l, spot: places[i], wobT: 0 })) };
+  askLetter();
+}
+
+function askLetter() {
+  Voice.say(UA.findLetter(miniTask.ch), { force: true, emotion: 'calm' });
+  Letters.say(['Знайди букву', miniTask.ch, miniTask.ch]);
+}
+
+function signPos(sign) {
+  const p = PX(sign.spot.def.pos);
+  return { x: clamp(p.x, 56, worldW - 56), y: p.y + 12 };
+}
+
+function letterTap(x, y) {
+  const sign = miniTask.signs.find((s) => { const p = signPos(s); return dist(x, y, p.x, p.y) < 66; });
+  if (!sign) return false;
+  Voice.say(UA.letterIs(sign.ch), { force: true, emotion: 'warm' });
+  if (sign.ch === miniTask.ch) {
+    const p = signPos(sign);
+    SFX.right();
+    spawnSparkles(p.x, p.y, 20);
+    spawnFloat(sign.ch, p.x, p.y - 40, 110);
+    Letters.say(['Це буква', sign.ch, pick(['Молодець!', 'Супер!', 'Чудово!'])]);
+    Letters.save();
+    endMiniTask();
+  } else {
+    SFX.wrong();
+    sign.wobT = 0.6;
+    miniTask.t = Math.min(miniTask.t, 9);
+    Letters.say(['Це буква', sign.ch, 'Знайди букву', miniTask.ch]);
+  }
+  return true;
+}
+
+function drawLetterTask() {
+  for (const s of miniTask.signs) {
+    const p = signPos(s), right = s.ch === miniTask.ch;
+    if (right && miniTask.t > 9) drawGlow(p.x, p.y, 110, 1);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.sin(s.wobT * 30) * s.wobT * 0.3);
+    const k = Math.min(1, miniTask.t * 4) * (right && miniTask.t > 9 ? 1 + Math.sin(game.time * 6) * 0.06 : 1);
+    ctx.scale(k, k);
+    ctx.fillStyle = '#8a5a2b';
+    rr(-7, 30, 14, 34, 4); ctx.fill();
+    rr(-42, -42, 84, 84, 16); ctx.fill();
+    ctx.fillStyle = '#fff3d6';
+    rr(-35, -35, 70, 70, 11); ctx.fill();
+    drawOutlinedText(s.ch, 0, 4, 58, '#2b2d42', '#fff3d6');
+    ctx.restore();
+  }
+  // The wanted letter, in place of the hearts.
+  ctx.fillStyle = '#fff';
+  rr(worldW / 2 - 66, 6, 132, 72, 20); ctx.fill();
+  ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 5; ctx.stroke();
+  drawEmoji('🔎', worldW / 2 - 30, 42, 38);
+  drawOutlinedText(miniTask.ch, worldW / 2 + 28, 45, 56, '#e63946', '#fff');
+}
+
 function miniTaskAnimalTap(an) {
   an.jumpT = 0.45;
   if (!miniTask) return;
@@ -758,7 +895,7 @@ function miniTaskAnimalTap(an) {
 }
 
 function miniTaskFoodTap(spot) {
-  if (!miniTask || miniTask.type === 'sound') return;
+  if (!miniTask || miniTask.type === 'sound' || miniTask.type === 'letter') return;
   const food = FOODS[spot.def.food];
   if (food === miniTask.food) {
     SFX.right();
@@ -776,7 +913,13 @@ function miniTaskFoodTap(spot) {
 
 function revealMiniTask() {
   if (!miniTask) return;
-  if (miniTask.type === 'sound') {
+  if (miniTask.type === 'letter') {
+    const p = signPos(miniTask.signs.find((s) => s.ch === miniTask.ch));
+    spawnSparkles(p.x, p.y, 20);
+    spawnFloat(miniTask.ch, p.x, p.y - 40, 110);
+    Voice.say(UA.letterIs(miniTask.ch), { force: true, emotion: 'warm' });
+    Letters.say(['Це буква', miniTask.ch]);
+  } else if (miniTask.type === 'sound') {
     const an = miniTask.animal;
     const p = PX(an.def.pos);
     an.jumpT = 0.6;
@@ -860,6 +1003,7 @@ function onTap(x, y) {
     SFX.giggle();
     return;
   }
+  if (miniTask && miniTask.type === 'letter' && letterTap(x, y)) return;
   const an = hitAnimal(x, y);
   if (an) { onAnimalTap(an); return; }
   const spot = hitSpot(x, y);
@@ -996,7 +1140,10 @@ function updateHints(dt) {
 function updateMiniTask(dt) {
   if (!miniTask) return;
   miniTask.t += dt;
-  if (miniTask.t > 9 && !miniTask.prompted) {
+  if (miniTask.type === 'letter') {
+    miniTask.signs.forEach((s) => { s.wobT = Math.max(0, s.wobT - dt); });
+    if (miniTask.t > 9 && !miniTask.prompted) { miniTask.prompted = true; askLetter(); }
+  } else if (miniTask.t > 9 && !miniTask.prompted) {
     miniTask.prompted = true;
     const line = miniTask.type === 'sound' ? UA.soundQ(miniTask.animal.def.soundText)
       : miniTask.type === 'findColor' ? miniTask.food.colorFind : UA.findFood(miniTask.food);
@@ -1357,7 +1504,7 @@ function drawButterflies() {
 
 // Is this spot the one the child should find right now?
 function spotHint(spot) {
-  if (miniTask && miniTask.type !== 'sound' && miniTask.food.key === spot.def.food) {
+  if (miniTask && miniTask.food && miniTask.food.key === spot.def.food) {
     return miniTask.t > 9 ? 2 : 0;
   }
   if (request && request.phase === 'needFood' && request.food.key === spot.def.food) {
@@ -1653,6 +1800,7 @@ function render() {
   drawFloats();
 
   if (game.state === 'celebration') drawCelebrationHearts();
+  else if (miniTask && miniTask.type === 'letter') drawLetterTask();
   else if (game.state === 'playing') drawHUD();
 }
 
@@ -1715,7 +1863,7 @@ window.RF = {
       request: request ? { animal: request.animal.def.key, food: request.food.key, phase: request.phase } : null,
       carrying: helper.carrying,
       miniTask: miniTask
-        ? { type: miniTask.type, target: miniTask.type === 'sound' ? miniTask.animal.def.key : miniTask.food.key }
+        ? { type: miniTask.type, target: miniTask.ch || (miniTask.animal ? miniTask.animal.def.key : miniTask.food.key) }
         : null,
       muted,
       errors: RF_ERRORS.slice(),
@@ -1739,5 +1887,6 @@ window.RF = {
 };
 
 </script>
+<script src="letters-voice.js" async></script>
 </body>
 </html>
