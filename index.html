@@ -1346,7 +1346,8 @@ function updateGift(dt) {
     Voice.say(UA.gift(helper.kind), { force: true, emotion: 'excited' });
     if (helper.kind.clip) Letters.queue([helper.kind.clip]);
   }
-  if (t >= GIFT.end) {
+  // The name of the vehicle is heard to the end, but the scene never waits for long.
+  if (t >= GIFT.end && (!Letters.busy || t > GIFT.end + 6)) {
     game.state = 'playing';
     startRound();
     Voice.say(UA.again, { force: true, emotion: 'warm' });
