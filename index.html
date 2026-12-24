@@ -87,6 +87,7 @@
   <button id="play">▶ ГРАТИ</button>
   <p id="subtitle">Нагодуй голодних тваринок!</p>
 </div>
+<script src="stats.js" data-game="romchyk-farm"></script>
 <script>
 'use strict';
 
@@ -767,6 +768,7 @@ function finishFeeding() {
   game.fed++;
   game.hudPop = 0.45;
   lastFedKey = an.def.key;
+  if (window.Stats) Stats.used(an.def.name);
   SFX.deliver();
   SFX.munch();
   SFX.countDing(game.fed);
@@ -827,10 +829,16 @@ function signPos(sign) {
   return { x: clamp(p.x, 56, worldW - 56), y: p.y + 12 };
 }
 
+function letterNote(ok) {
+  if (window.Stats && !miniTask.noted) Stats.answer('letter', miniTask.ch, ok);
+  miniTask.noted = true; // only the first try counts
+}
+
 function letterTap(x, y) {
   const sign = miniTask.signs.find((s) => { const p = signPos(s); return dist(x, y, p.x, p.y) < 66; });
   if (!sign) return false;
   Voice.say(UA.letterIs(sign.ch), { force: true, emotion: 'warm' });
+  letterNote(sign.ch === miniTask.ch);
   if (sign.ch === miniTask.ch) {
     const p = signPos(sign);
     SFX.right();
@@ -942,6 +950,7 @@ function endMiniTask() {
 /* ============================== Celebration ============================== */
 
 function startCelebration() {
+  if (window.Stats) Stats.level();
   clearPending();
   request = null;
   miniTask = null;

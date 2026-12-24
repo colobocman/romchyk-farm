@@ -85,3 +85,8 @@ wrong taps get a gentle spoken correction and the right target glows.
 
 Serve with any static server (`python3 -m http.server 8000`) and open
 `index.html`. See [docs/DESIGN.md](docs/DESIGN.md) for design notes.
+
+## Статистика для батьків
+
+Кнопка «📊 батькам» у меню (потримати секунду): час гри, рівні, букви й цифри, коли відкривали, спільно для чотирьох ігор.
+Дані лишаються на пристрої. Код — `stats.js`, однаковий у чотирьох репозиторіях; оригінал у `romchyk-road/js/stats.js`.
