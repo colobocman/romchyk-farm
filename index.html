@@ -2310,12 +2310,18 @@ updateMuteBtn();
 // in the middle of a game it waits for the next visit.
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   const had = !!navigator.serviceWorker.controller;
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!had || reloading || game.state !== 'title' || (window.Stats && Stats.isOpen())) return;
-    reloading = true;
+  let waiting = false;
+  function refresh() {
+    if (!waiting || game.state !== 'title' || (window.Stats && Stats.isOpen())) return;
+    waiting = false;
     location.reload();
+  }
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;
+    waiting = true;
+    refresh();
   });
+  if (window.Stats) Stats.onClose = refresh;
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { /* works without it */ });
   });
