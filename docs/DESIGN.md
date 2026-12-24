@@ -2,6 +2,25 @@
 
 Date: 2026-06-12
 
+> **Update, 2026-12-24 (release 4).** Where the text below differs, this section wins.
+>
+> - **Helper.** The cart became a vehicle from the `VEHICLES` table; `Garage` counts the unlocked
+>   ones (`rf_vehicle`). Small vehicles tow a trailer, the bus and the van have a roof rack.
+>   Wheels turn by distance driven; mirrored drawings keep their numbers readable.
+> - **Celebration** (~13 s): `game.scene` is `parade` (the vehicle leads, `game.fedList` follows it
+>   along the `PARADE_WAY` curve and is counted), then `gift` (barn doors, new vehicle). Both run on
+>   time only, so nothing can stall; a tap hurries the gift up. The unlock is saved at the start.
+> - **Several pieces.** `request.need / got / owed`: every tap on the food owes one piece, the
+>   vehicle loads one per 0.45 s. Extra taps are harmless, quick taps are not lost. The plan per
+>   round is `planPieces`.
+> - **Tasks with signs** (`putSigns`): `letter`, `number` (from round 3), `howMany` (from round 4).
+>   They reveal themselves after 18 s like the rest.
+> - **Voice.** `speechSynthesis` is gone for good. `Letters` is the only player of recordings:
+>   `say()` answers a tap and interrupts, `queue()` waits for its turn (counting, questions, names).
+> - **iPhone.** `audioSession` is `playback`; a suspended or interrupted context is resumed on every
+>   touch and on every return to the page.
+> - **Offline.** `sw.js`, cache `rf-vN`; it deletes only `rf-` caches, the sister games share the origin.
+
 ## Goal
 
 A calm, logical farm game for Romchyk (4 years old). He already has a fast
@@ -134,7 +153,7 @@ Forgiveness details:
 
 ## Explicitly out of scope
 
-- Score persistence, levels, difficulty — pointless at this age.
-- External assets (images, fonts, audio files) — keeps it a single file.
+- Scores and records — pointless at this age.
+- Third-party assets and network calls.
 - Fail states of any kind — wrong answers are teaching moments, timeouts
   are reveals, and the celebration always happens.

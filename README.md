@@ -1,8 +1,9 @@
 # Ромчик: Весела Ферма (Romchyk: Happy Farm)
 
 Спокійна браузерна гра-ферма для 4-річного Ромчика. Без встановлення, без
-збірки, без залежностей — один `index.html`, який працює в будь-якому
-сучасному браузері на iPhone, iPad чи Mac.
+збірки, без залежностей: `index.html` і кілька файлів поруч. Працює в
+будь-якому сучасному браузері на iPhone, iPad чи Mac, а після першого
+відкриття й без інтернету. Можна додати на головний екран.
 
 **Грати тут: <https://colobocman.github.io/romchyk-farm/>**
 
@@ -10,10 +11,15 @@
 
 - Тваринка на фермі зголодніла — над нею зʼявляється хмаринка з їжею,
   а голос каже: «Зайчик хоче морквинку!»
-- Натисни на потрібну їжу — візочок поїде і забере її в кошик.
-- Тепер натисни на тваринку — візочок привезе гостинець.
+- Натисни на потрібну їжу — трактор поїде і забере її в причіп.
+- Тепер натисни на тваринку — трактор привезе гостинець.
 - Тваринка їсть, радіє, а голос рахує: «Один! Два! Три!…»
-- Пʼять нагодованих тваринок — і на фермі свято з конфеті та фанфарами!
+- Пʼять нагодованих тваринок — і на фермі свято: вони йдуть парадом за
+  машиною, і їх рахують від одного до пʼяти. Натиснута тваринка підстрибує.
+- Після параду відчиняються двері сараю, і виїжджає **нова техніка**: трактор,
+  вантажівка, пожежна, поліція, автобус, чорний бус, червона гоночна,
+  мотоцикл, самокат, а далі по колу. Вона возить їжу в наступному раунді й
+  памʼятається на пристрої (`rf_vehicle`). Натисни на неї — посигналить.
 - Можна просто тицяти по всьому: тваринки озиваються своїми голосами,
   сонечко сміється, качечка крякає. Програти неможливо.
 
@@ -46,12 +52,33 @@
 - **Кольори** — міні-завдання «Знайди помаранчеву морквинку!»
 - **Літери** — двічі за раунд на грядках стають три таблички: «Знайди букву О!».
   Спершу 16 найуживаніших букв від простих форм, кожна нова чергується зі знайомою.
-- **Лічба до пʼяти** — кожне годування рахується вголос, на святі тваринок
+- **Лічба до пʼяти** — кожне годування рахується вголос, на параді тваринок
   перераховують ще раз.
 
-> **Голос.** Роботизований системний голос прибрано назовсім. Доки немає
-> записаної озвучки, фрази видно в хмаринці, а озвучені лише звуки тварин і
-> букви (`letters-voice.js`, записи з «Гонщика», збирає `tools/build_voice.py`).
+### Як росте складність
+
+Рахується від початку гри, тож перші два раунди завжди прості.
+
+| Раунд | Що нового |
+|---|---|
+| 1–2 | одна їжа для кожної тваринки, літери, звуки, їжа, кольори |
+| 3 | одна тваринка просить дві штуки (натиснути двічі); «Знайди цифру 3!» |
+| 4 | «Скільки тут яблучок?»: порахувати на картці й вибрати цифру |
+| 5–6 | дві тваринки просять дві або три штуки; з 6-го чотири таблички замість трьох |
+| 7+ | три тваринки просять дві або три штуки |
+
+> **Голос.** Роботизований системний голос прибрано назовсім. Записаним
+> голосом звучать букви, цифри 1–5, похвала й назви машин (`letters-voice.js`,
+> записи з «Гонщика», збирає `tools/build_voice.py`). Решта фраз поки лише в
+> хмаринці. Бракує записів: «Чорний бус», «Мотоцикл», «Самокат», «Скільки тут…?».
+
+### Файли
+
+- `index.html` — уся гра; `stats.js` — статистика (спільна копія, не правити тут).
+- `vehicles.js` — малюнки техніки з «Намалюй дорогу!», збирає `tools/build_vehicles.py`.
+- `sw.js` — гра без інтернету. **З кожним оновленням піднімати версію `rf-vN`**,
+  інакше телефони лишаться на старій. Новий файл гри дописувати у `FILES`.
+- `icon.svg`, `assets/` — іконка для головного екрана.
 
 ## Запуск локально
 
@@ -66,21 +93,23 @@ python3 -m http.server 8000
 # English
 
 A calm top-down farm game for a 4-year-old. A hungry animal shows a thought
-bubble with the food it wants; the child taps the food, a friendly cart
-fetches it, then taps the animal to deliver. Five fed animals trigger a
-confetti celebration, then a new round starts. There is no way to lose:
+bubble with the food it wants; the child taps the food, a friendly vehicle
+(a tractor with a trailer) fetches it, then taps the animal to deliver. Five fed
+animals walk in a parade and are counted, a new vehicle rolls out of the barn
+as a gift and becomes the helper, then a new round starts. There is no way to lose:
 wrong taps get a gentle spoken correction and the right target glows.
 
-- Single static `index.html`: vanilla JS, Canvas 2D, no build step, no
-  external assets; letter recordings live in `letters-voice.js`.
+- Static files, vanilla JS, Canvas 2D, no build step: `index.html` is the game,
+  `vehicles.js` the drawings, `letters-voice.js` the recordings. `sw.js` makes
+  it work offline: bump `rf-vN` with every release.
 - Ukrainian lines are shown in an on-screen text bubble. The browser's
   speech synthesis is removed on purpose (it sounded awful) and must not
-  return, not even as a fallback; recorded clips will plug into `Voice.say`.
+  return, not even as a fallback; recorded pieces are played by `Letters`.
 - Procedural WebAudio music and SFX, unlocked by the PLAY tap (iOS-safe).
 - Mobile-first: portrait and landscape layouts, touch + mouse + keyboard,
   DPR-aware canvas (capped at 2), generous tap targets.
 - Educational mini-tasks between feedings: animal sounds («Хто сказав
-  му-у?»), find-the-food, and find-the-color — none of them can fail;
+  му-у?»), find-the-food, find-the-color, letters, digits, counting — none of them can fail;
   unanswered tasks reveal themselves kindly.
 
 Serve with any static server (`python3 -m http.server 8000`) and open
