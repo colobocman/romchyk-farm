@@ -228,17 +228,17 @@ const DECOR = {
 // The helper: a new vehicle rolls out of the barn after every round, then the list starts over.
 // Numbers are in drawing units (see vehicles.js): `s` scale, `left`/`right` extents of the body,
 // `cargo` where the food lies; `trailer` ones carry it in a wooden trailer instead.
-// `clip` is the recorded name; the rest are only written in the bubble until recordings exist.
+// `clip` is the recorded name.
 const VEHICLES = [
   { key: 'tractor',   name: 'Трактор', clip: 'Трактор', s: 0.56, left: -52, right: 53, trailer: true, horn: 'low' },
   { key: 'truck',     name: 'Вантажівка', clip: 'Вантажівка', s: 0.52, left: -122, right: 92, cargo: [-55, -96], horn: 'low' },
   { key: 'firetruck', name: 'Пожежна машина', clip: 'Пожежна машина', s: 0.6, left: -82, right: 86, cargo: [-30, -92], horn: 'siren' },
   { key: 'police',    name: 'Поліцейська машина', clip: 'Поліцейська машина', s: 0.52, left: -70, right: 70, trailer: true, horn: 'siren' },
   { key: 'bus',       name: 'Автобус', clip: 'Автобус', s: 0.58, left: -90, right: 92, cargo: [-20, -104], rack: [-66, 28, -78], horn: 'low' },
-  { key: 'van',       name: 'Чорний бус', s: 0.64, left: -66, right: 70, cargo: [-6, -104], rack: [-48, 38, -78], horn: 'beep' },
+  { key: 'van',       name: 'Чорний бус', clip: 'Чорний бус!', s: 0.64, left: -66, right: 70, cargo: [-6, -104], rack: [-48, 38, -78], horn: 'beep' },
   { key: 'car',       name: 'Червона гоночна машинка', clip: 'Червона гоночна', s: 0.52, left: -78, right: 72, trailer: true, horn: 'beep' },
-  { key: 'moto',      name: 'Мотоцикл', s: 0.56, left: -51, right: 53, trailer: true, horn: 'beep' },
-  { key: 'scooter',   name: 'Самокат', s: 0.6, left: -31, right: 48, trailer: true, horn: 'bell' },
+  { key: 'moto',      name: 'Мотоцикл', clip: 'Мотоцикл!', s: 0.56, left: -51, right: 53, trailer: true, horn: 'beep' },
+  { key: 'scooter',   name: 'Самокат', clip: 'Самокат!', s: 0.6, left: -31, right: 48, trailer: true, horn: 'bell' },
 ];
 
 // The way the parade walks across the meadow (fractions, smoothed into a curve).
@@ -516,13 +516,56 @@ function bubble(text) {
 }
 
 // The robotic system voice (speechSynthesis) is removed on purpose and must not
-// come back, not even as a fallback. Until real recordings exist the lines are
-// shown in the bubble only. When they do: play the clip for `text` here, honouring
-// force (interrupt), queue (after the current one) and emotion, and call
-// Music.duck(true/false) around it.
+// come back, not even as a fallback. All lines are Gemini TTS recordings (voice Leda)
+// from letters-voice.js; most sentences are put together from pieces. The bubble may
+// name the child, the recordings never do.
+const CAP = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+const SPOKEN = {
+  'Привіт, Ромчику! Ферма вже чекає!': 'Привіт! Ферма вже чекає!',
+  'Ромчику, тваринки хочуть гостинців!': 'Тваринки хочуть гостинців!',
+  'Молодець, Ромчику!': 'Молодець!',
+  'Ромчик нагодував ферму!': 'Ти нагодував усю ферму!',
+};
+// Which recordings say this line; null: nothing, or the caller plays its own pieces (letters, digits).
+function spoken(text) {
+  const t = text.replace(/\u02bc/g, "'");
+  const count = (w) => ['Один', 'Два', 'Три'].indexOf(w) + 1 + '!';
+  const line = { 'стриб-стриб': 'rabbit', 'му-у': 'cow', 'бе-е': 'sheep', 'ко-ко-ко': 'chicken', 'хрю-хрю': 'pig', 'ме-е': 'goat' };
+  const sound = (w) => ANIMALS.find((a) => a.key === line[w.toLowerCase()]).soundLine;
+  const cheer = pick(['Молодець!', 'Супер!', 'Чудово!']);
+  let m;
+  if (/^(Знайди букву|Це буква|Знайди цифру|Це цифра|Так, \d|Один!$|Два!$|Три!$|Чотири!$|П'ять!$)/.test(t)) return null;
+  if ((m = /^(Це .+)\. (.+) хоче (.+!)$/.exec(t))) return [m[1] + '!', m[2] + ' хоче...', m[3]];
+  if (/^Несемо /.test(t)) return ['Несемо гостинець!'];
+  if ((m = /^А тепер (натисни .+)$/.exec(t))) return ['А тепер...', CAP(m[1])];
+  if ((m = /^Спочатку візьмемо (.+)$/.exec(t))) return ['Спочатку візьмемо...', m[1]];
+  if (/^У кошику /.test(t)) return ['Несемо гостинець!'];
+  if ((m = /^(Один|Два|Три)! Ще! (Натисни .+)$/.exec(t))) return [count(m[1]), 'Ще!', m[2]];
+  if ((m = /^(Один|Два|Три)! Досить! А тепер (натисни .+)$/.exec(t))) return [count(m[1]), 'Досить!', CAP(m[2])];
+  if ((m = /^(Це .+)\. А треба (.+)$/.exec(t))) return [m[1] + '!', 'А треба...', m[2]];
+  if ((m = /^(Це .+)\. А гостинець чекає (.+)!$/.exec(t))) {
+    return [m[1] + '!', 'А тепер...', 'Натисни на ' + ANIMALS.find((a) => a.name === m[2]).acc + '!'];
+  }
+  if ((m = /^Ромчику, (натисни .+)$/.exec(t))) return [CAP(m[1])];
+  if ((m = / чекає гостинець! (Натисни .+)$/.exec(t))) return [m[1]];
+  if ((m = /^Так! (Це .+?)! (.+)!$/.exec(t))) return [m[1] + '!', sound(m[2]), cheer];
+  if ((m = /^(Це .+)\. .+ каже .+ А хто каже (.+)\?$/.exec(t))) return [m[1] + '!', 'Хто сказав ' + m[2] + '?'];
+  if ((m = /^Ось (.+?)! ([^!]+)!$/.exec(t))) return ['Це ' + m[1] + '!', sound(m[2])];
+  if ((m = /^Так! Ось (.+)!$/.exec(t))) return ['Це ' + m[1].split(' ').pop() + '!', cheer];
+  if ((m = /^(Це .+)\. А де (.+)\?$/.exec(t))) return [m[1] + '!', 'Знайди ' + Object.values(FOODS).find((f) => f.name === m[2]).acc + '!'];
+  if ((m = /^Ось (.+)!$/.exec(t))) return ['Це ' + m[1] + '!'];
+  if (/^Подарунок! /.test(t)) return ['Подарунок!'];
+  return [SPOKEN[t] || t];
+}
 const Voice = {
   log: [],
-  say(text) {
+  // force interrupts, queue waits for its turn, otherwise the line is said only in silence.
+  say(text, { force = false, queue = false } = {}) {
+    const parts = spoken(text);
+    if (parts) {
+      if (force) Letters.say(parts);
+      else if (queue || !Letters.busy) Letters.queue(parts);
+    }
     bubble(text);
     this.log.push(text);
     if (this.log.length > 30) this.log.shift();
@@ -530,8 +573,7 @@ const Voice = {
   stop() { Letters.stop(); Music.duck(false); },
 };
 
-// Letters, digits and vehicle names do have real recordings (letters-voice.js). A line is put
-// together from pieces: 'Знайди букву' + 'К' + 'К'. If the file is not here yet, the game still
+// The player of recordings. A line is put together from pieces: 'Знайди букву' + 'К' + 'К'. If the file is not here yet, the game still
 // works: everything needed is also on screen. One player for all of them, so lines never overlap:
 // say() answers a tap and interrupts, queue() waits for its turn (counting, questions, names).
 const Letters = {
@@ -586,7 +628,7 @@ const Letters = {
     this.nodes = [];
     // A line that waited too long is about something already gone.
     let l;
-    do { l = this.line.shift(); } while (l && performance.now() - l.at > 4000);
+    do { l = this.line.shift(); } while (l && performance.now() - l.at > 7000);
     if (l) this.play(l.keys); else Music.duck(false);
   },
   play(keys) {
@@ -835,10 +877,10 @@ function onFoodTap(spot) {
       if (nearFood()) return; // already here: updateHelper loads it
       setPhase('goingToFood');
       moveHelperTo(PX(spot.def.pos));
-      if (request.need === 1) Voice.say(UA.carry(request.animal.def, request.food), { emotion: 'warm' });
+      if (request.need === 1) Voice.say(UA.carry(request.animal.def, request.food), { force: true, emotion: 'warm' });
     } else {
       SFX.wrong();
-      Voice.say(UA.wrongFood(FOODS[spot.def.food], request.food), { emotion: 'calm' });
+      Voice.say(UA.wrongFood(FOODS[spot.def.food], request.food), { force: true, emotion: 'calm' });
       request.hintLevel = Math.max(request.hintLevel, 1);
     }
   } else if (phase === 'carrying' || phase === 'goingToAnimal') {
@@ -874,13 +916,13 @@ function onAnimalTap(an) {
     } else {
       SFX.animal(an.def.key);
       SFX.wrong();
-      Voice.say(UA.wrongAnimal(an.def, request.animal.def), { emotion: 'calm' });
+      Voice.say(UA.wrongAnimal(an.def, request.animal.def), { force: true, emotion: 'calm' });
       request.hintLevel = Math.max(request.hintLevel, 1);
     }
   } else if (phase === 'needFood' || phase === 'goingToFood') {
     SFX.animal(an.def.key);
     if (isTarget) {
-      Voice.say(request.need > 1 ? `Спочатку візьмемо ${UA.some(request.food, request.need)}!` : UA.firstTake(request.food), { emotion: 'calm' });
+      Voice.say(request.need > 1 ? `Спочатку візьмемо ${UA.some(request.food, request.need)}!` : UA.firstTake(request.food), { force: true, emotion: 'calm' });
       request.hintLevel = Math.max(request.hintLevel, 1);
     } else {
       maybeSayAnimal(an);
@@ -914,14 +956,13 @@ function pickupFood() {
   spawnSparkles(p.x, p.y, 10);
   if (request.need > 1) {
     spawnFloat(String(request.got), p.x, p.y - 30, 70);
-    Letters.queue([request.got + '!']);
   }
   if (request.got < request.need) {
     setPhase('needFood');
-    Voice.say(UA.more(request.food, request.got), { emotion: 'calm' });
+    Voice.say(UA.more(request.food, request.got), { force: true, emotion: 'calm' });
   } else {
     setPhase('carrying');
-    Voice.say(request.need > 1 ? UA.enough(request.animal.def, request.need) : UA.tapAnimal(request.animal.def), { emotion: 'calm' });
+    Voice.say(request.need > 1 ? UA.enough(request.animal.def, request.need) : UA.tapAnimal(request.animal.def), { force: request.need > 1, queue: true, emotion: 'calm' });
   }
 }
 
@@ -1030,7 +1071,6 @@ function askSign() {
   Voice.say(type === 'letter' ? UA.findLetter(ch) : type === 'number' ? UA.findNumber(ch) : UA.howMany(food), { force: true, emotion: 'calm' });
   if (type === 'letter') Letters.queue(['Знайди букву', ch, ch]);
   else if (type === 'number') Letters.queue(['Знайди', ch + '!']);
-  else SFX.pop(); // no recording of the question yet: the card asks it
 }
 
 function signPos(sign) {
@@ -1112,7 +1152,7 @@ function miniTaskAnimalTap(an) {
       endMiniTask();
     } else {
       SFX.animal(an.def.key);
-      Voice.say(UA.soundWrong(an.def, miniTask.animal.def.soundText), { emotion: 'calm' });
+      Voice.say(UA.soundWrong(an.def, miniTask.animal.def.soundText), { force: true, emotion: 'calm' });
     }
   } else {
     // findFood / findColor: animals are just toys here.
@@ -1133,7 +1173,7 @@ function miniTaskFoodTap(spot) {
     endMiniTask();
   } else {
     SFX.wrong();
-    Voice.say(UA.findWrong(food, miniTask.food), { emotion: 'calm' });
+    Voice.say(UA.findWrong(food, miniTask.food), { force: true, emotion: 'calm' });
   }
 }
 
@@ -1195,7 +1235,6 @@ function startCelebration() {
   burstConfetti();
   SFX.fanfare();
   Voice.say(pick(UA.celebration), { force: true, emotion: 'excited' });
-  Letters.queue([pick(['Молодець!', 'Супер!', 'Чудово!'])]);
   animals.forEach((a) => { a.fedT = 0; a.jumpT = 0; });
 }
 

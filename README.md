@@ -67,10 +67,9 @@
 | 5–6 | дві тваринки просять дві або три штуки; з 6-го чотири таблички замість трьох |
 | 7+ | три тваринки просять дві або три штуки |
 
-> **Голос.** Роботизований системний голос прибрано назовсім. Записаним
-> голосом звучать букви, цифри 1–5, похвала й назви машин (`letters-voice.js`,
-> записи з «Гонщика», збирає `tools/build_voice.py`). Решта фраз поки лише в
-> хмаринці. Бракує записів: «Чорний бус», «Мотоцикл», «Самокат», «Скільки тут…?».
+> **Голос.** Усі фрази — записи Gemini TTS (голос Leda) у `letters-voice.js`; речення гра складає з
+> частин (`spoken` в `index.html`), збирає `tools/build_voice.py`. Системний голос прибрано назовсім.
+> Імен у записах немає.
 
 ### Файли
 
@@ -102,7 +101,7 @@ wrong taps get a gentle spoken correction and the right target glows.
 - Static files, vanilla JS, Canvas 2D, no build step: `index.html` is the game,
   `vehicles.js` the drawings, `letters-voice.js` the recordings. `sw.js` makes
   it work offline: bump `rf-vN` with every release.
-- Ukrainian lines are shown in an on-screen text bubble. The browser's
+- Ukrainian lines are spoken by recordings and shown in a bubble. The browser's
   speech synthesis is removed on purpose (it sounded awful) and must not
   return, not even as a fallback; recorded pieces are played by `Letters`.
 - Procedural WebAudio music and SFX, unlocked by the PLAY tap (iOS-safe).
