@@ -149,6 +149,7 @@
   };
 
   function close() { if (box) { box.remove(); box = null; } }
+  api.isOpen = function () { return !!box; };
   api.open = function () {
     close();
     flush();

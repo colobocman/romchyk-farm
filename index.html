@@ -365,7 +365,7 @@ function wakeAudio() {
     if (p && p.catch) p.catch(() => { /* the next touch tries again */ });
   } catch (e) { /* the next touch tries again */ }
 }
-window.addEventListener('pointerdown', wakeAudio, true);
+for (const ev of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(ev, wakeAudio, true);
 window.addEventListener('pageshow', wakeAudio);
 window.addEventListener('focus', wakeAudio);
 
@@ -987,10 +987,24 @@ function startMiniTask() {
   }
 }
 
+// Beds for the signs, far enough apart for them not to cover each other.
+function signPlaces(n) {
+  let best = [];
+  for (let k = 0; k < 40 && best.length < n; k++) {
+    const got = [];
+    for (const s of shuffle(spots)) {
+      const p = PX(s.def.pos);
+      if (got.length < n && got.every((q) => { const r = PX(q.def.pos); return Math.abs(p.x - r.x) > 96 || Math.abs(p.y - r.y) > 112; })) got.push(s);
+    }
+    if (got.length > best.length) best = got;
+  }
+  return best.concat(shuffle(spots.filter((s) => !best.includes(s)))).slice(0, n);
+}
+
 // Three wooden signs (four from round 6) stand on the food beds; tap the wanted one.
 function putSigns(type, ch, pool, extra) {
   const wrong = shuffle(pool.filter((c) => c !== ch)).slice(0, game.round >= 6 ? 3 : 2);
-  const chars = shuffle([ch, ...wrong]), places = shuffle(spots);
+  const chars = shuffle([ch, ...wrong]), places = signPlaces(chars.length);
   miniTask = { type, ch, t: 0, signs: chars.map((c, i) => ({ ch: c, spot: places[i], wobT: 0 })), ...extra };
   askSign();
 }
@@ -1025,12 +1039,13 @@ function signPos(sign) {
 }
 
 function signNote(ok) {
-  if (window.Stats && !miniTask.noted) Stats.answer(miniTask.type === 'letter' ? 'letter' : 'number', miniTask.ch, ok);
+  const helped = ok && miniTask.t > 9; // the glow gave it away: not a learned answer
+  if (window.Stats && !miniTask.noted && !helped) Stats.answer(miniTask.type === 'letter' ? 'letter' : 'number', miniTask.ch, ok);
   miniTask.noted = true; // only the first try counts
 }
 
 function signTap(x, y) {
-  const sign = miniTask.signs.find((s) => { const p = signPos(s); return dist(x, y, p.x, p.y) < 66; });
+  const sign = nearest(miniTask.signs, signPos, x, y, 66);
   if (!sign) return false;
   const letter = miniTask.type === 'letter', what = letter ? 'Це буква' : 'Це цифра';
   Voice.say(signName(sign.ch), { force: true, emotion: 'warm' });
@@ -1042,7 +1057,7 @@ function signTap(x, y) {
     spawnFloat(sign.ch, p.x, p.y - 40, 110);
     if (miniTask.type === 'howMany') Voice.say(UA.howManyRight(miniTask.food, sign.ch), { force: true, emotion: 'excited' });
     Letters.say(miniTask.type === 'howMany' ? [signClip(sign.ch), praise] : [what, signClip(sign.ch), praise]);
-    if (letter) Letters.save();
+    if (letter && miniTask.t <= 9) Letters.save();
     endMiniTask();
   } else {
     SFX.wrong();
@@ -2297,7 +2312,7 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   const had = !!navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!had || reloading || game.state !== 'title') return;
+    if (!had || reloading || game.state !== 'title' || (window.Stats && Stats.isOpen())) return;
     reloading = true;
     location.reload();
   });
