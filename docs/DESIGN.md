@@ -1,5 +1,7 @@
 # Game Design — Romchyk: Happy Farm (Ромчик: Весела Ферма)
 
+> These notes describe the first version (now in `v1/`). What changed in the second one is in the README.
+
 Date: 2026-06-12
 
 > **Update, 2026-12-24 (release 4).** Where the text below differs, this section wins.

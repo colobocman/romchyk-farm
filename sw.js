@@ -1,9 +1,9 @@
 // Bump the version with every release: it is what makes phones fetch the new files.
-const CACHE = 'rf-v7';
+const CACHE = 'rf-v8';
 const FILES = [
   './', './index.html', './manifest.json', './icon.svg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
-  './stats.js', './vehicles.js', './letters-voice.js'
+  './stats.js', './vehicles.js', './plan.js', './letters-voice.js'
 ];
 
 self.addEventListener('install', function (e) {
