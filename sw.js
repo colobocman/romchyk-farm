@@ -1,5 +1,5 @@
 // Bump the version with every release: it is what makes phones fetch the new files.
-const CACHE = 'rf-v6';
+const CACHE = 'rf-v7';
 const FILES = [
   './', './index.html', './manifest.json', './icon.svg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
@@ -28,6 +28,7 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
+  if (/\/v1\//.test(url.pathname)) return; // the previous version has its own worker and cache
   e.respondWith(
     caches.open(CACHE).then(function (cache) {
       // A link like ?from=chat is still the same page.

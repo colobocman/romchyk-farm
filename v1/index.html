@@ -1,0 +1,2411 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ферма">
+<meta name="theme-color" content="#7ccc55">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Ромчик: Весела Ферма</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #7ccc55;
+    touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { font-family: ui-rounded, "Arial Rounded MT Bold", -apple-system, system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; display: block; }
+
+  /* Speech bubble: always mirrors the voice, works when muted. */
+  #bubble {
+    position: fixed; left: 50%; bottom: max(3%, env(safe-area-inset-bottom));
+    transform: translateX(-50%) scale(0);
+    background: #fff; color: #2b2d42;
+    font-size: clamp(20px, 4.5vw, 32px); font-weight: 800;
+    padding: 12px 26px; border-radius: 30px;
+    border: 4px solid #ffb703;
+    box-shadow: 0 6px 18px rgba(0,0,0,.18);
+    transition: transform .25s cubic-bezier(.34,1.56,.64,1);
+    z-index: 15; pointer-events: none;
+    white-space: normal; width: max-content; max-width: 88vw; text-align: center;
+  }
+  #bubble.show { transform: translateX(-50%) scale(1); }
+
+  #mute {
+    position: fixed; top: max(10px, env(safe-area-inset-top));
+    width: 52px; height: 52px; border-radius: 50%;
+    right: max(12px, env(safe-area-inset-right));
+    border: 3px solid #fff; background: rgba(255,255,255,.4);
+    font-size: 26px; line-height: 1; z-index: 35; cursor: pointer;
+  }
+  #mute:active { transform: scale(.92); }
+
+  /* Title screen overlay */
+  #title {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3.5vh; padding: 5vw; text-align: center;
+    background: linear-gradient(#8ed8ff 0%, #cdeeff 46%, #8edd65 46.2%, #54b343 100%);
+  }
+  #title h1 {
+    font-size: clamp(36px, 9.5vw, 78px); line-height: 1.08; color: #fff;
+    text-shadow: 0 4px 0 #2f9e44, 0 9px 20px rgba(0,0,0,.25);
+    animation: bob 2s ease-in-out infinite;
+  }
+  #subtitle { font-size: clamp(17px, 4.2vw, 26px); color: #1b4332; font-weight: 700; }
+  #trow { font-size: clamp(34px, 8.5vw, 62px); letter-spacing: .08em; }
+  #trow span { display: inline-block; animation: hop 1.6s ease-in-out infinite; }
+  #trow span:nth-child(2) { animation-delay: .15s; }
+  #trow span:nth-child(3) { animation-delay: .3s; }
+  #trow span:nth-child(4) { animation-delay: .45s; }
+  #trow span:nth-child(5) { animation-delay: .6s; }
+  #trow span:nth-child(6) { animation-delay: .75s; }
+  #play {
+    font-size: clamp(28px, 7vw, 46px); font-weight: 800; color: #fff;
+    background: #ff8c1a; border: none; border-radius: 44px;
+    padding: 18px 56px; cursor: pointer;
+    box-shadow: 0 8px 0 #d96d00, 0 14px 26px rgba(0,0,0,.25);
+    animation: pulse 1.4s ease-in-out infinite;
+    font-family: inherit;
+  }
+  #play:active { transform: translateY(6px); box-shadow: 0 2px 0 #d96d00; animation: none; }
+  /* Phones held sideways: everything is sized by the height, the title takes one line. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #title {
+      gap: 2.5vh;
+      padding: 5vh max(24px, env(safe-area-inset-right)) 3vh max(24px, env(safe-area-inset-left));
+    }
+    #title h1 { font-size: min(6.3vw, 15vh); white-space: nowrap; }
+    #title h1 br { display: none; }
+    #trow { font-size: min(8vw, 15vh); line-height: 1.25; }
+    #play { font-size: min(6vw, 11.5vh); padding: 3vh 52px; }
+    #subtitle { font-size: min(3.4vw, 6.6vh); }
+    #bubble { font-size: clamp(17px, 6.2vh, 28px); padding: 8px 22px; }
+  }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+  @keyframes hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="bubble"></div>
+<button id="mute" aria-label="Звук">🔊</button>
+<div id="title">
+  <h1>Ромчик:<br> Весела Ферма</h1>
+  <div id="trow"><span>🐑</span><span>🐰</span><span>🐮</span><span>🐷</span><span>🐔</span><span>🐐</span></div>
+  <button id="play">▶ ГРАТИ</button>
+  <p id="subtitle">Нагодуй голодних тваринок!</p>
+</div>
+<script src="stats.js" data-game="romchyk-farm"></script>
+<script src="vehicles.js"></script>
+<script>
+'use strict';
+
+/* ============================== Helpers ============================== */
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+const rand = (a, b) => a + Math.random() * (b - a);
+const randi = (a, b) => Math.floor(rand(a, b + 1));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// pick() never returns the same item of a pool twice in a row.
+const lastPick = new Map();
+function pick(pool) {
+  if (pool.length === 1) return pool[0];
+  let i;
+  do { i = Math.floor(Math.random() * pool.length); } while (i === lastPick.get(pool));
+  lastPick.set(pool, i);
+  return pool[i];
+}
+
+/* ============================== Game data ============================== */
+
+const GOAL_FED = 5;
+
+// All user-facing strings are Ukrainian (the game is for a Ukrainian child);
+// code and comments are English by project convention.
+const FOODS = {
+  carrot:  { emoji: '🥕', name: 'морквинка', acc: 'морквинку',
+             two: 'дві морквинки', three: 'три морквинки', genMany: 'морквинок',
+             colorNom: 'помаранчева морквинка', colorFind: 'Знайди помаранчеву морквинку!' },
+  pumpkin: { emoji: '🎃', name: 'гарбузик', acc: 'гарбузик',
+             two: 'два гарбузики', three: 'три гарбузики', genMany: 'гарбузиків',
+             colorNom: 'помаранчевий гарбузик', colorFind: 'Знайди помаранчевий гарбузик!' },
+  cabbage: { emoji: '🥬', name: 'капуста', acc: 'капусту',
+             two: 'дві капусти', three: 'три капусти', genMany: 'капуст',
+             colorNom: 'зелена капуста', colorFind: 'Знайди зелену капусту!' },
+  corn:    { emoji: '🌽', name: 'кукурудза', acc: 'кукурудзу',
+             two: 'дві кукурудзи', three: 'три кукурудзи', genMany: 'качанів кукурудзи',
+             colorNom: 'жовта кукурудза', colorFind: 'Знайди жовту кукурудзу!' },
+  hay:     { emoji: '🌾', name: 'сіно', acc: 'сіно',
+             two: 'дві копиці сіна', three: 'три копиці сіна', genMany: 'копиць сіна',
+             colorNom: 'жовте сіно', colorFind: 'Знайди жовте сіно!' },
+  potato:  { emoji: '🥔', name: 'картопля', acc: 'картоплю',
+             two: 'дві картоплини', three: 'три картоплини', genMany: 'картоплин',
+             colorNom: 'коричнева картопля', colorFind: 'Знайди коричневу картоплю!' },
+  apple:   { emoji: '🍎', name: 'яблучко', acc: 'яблучко',
+             two: 'два яблучка', three: 'три яблучка', genMany: 'яблучок',
+             colorNom: 'червоне яблучко', colorFind: 'Знайди червоне яблучко!' },
+};
+Object.keys(FOODS).forEach((k) => { FOODS[k].key = k; });
+
+// Positions are fractions of the screen; `land` for landscape, `port` for portrait.
+const ANIMALS = [
+  { key: 'rabbit', emoji: '🐰', name: 'зайчик', acc: 'зайчика', gen: 'зайчика', pron: 'він',
+    soundText: 'стриб-стриб', soundLine: 'Зайчик стрибає: стриб-стриб!',
+    foods: ['carrot', 'cabbage', 'apple'],
+    pos: { land: { x: 0.22, y: 0.51 }, port: { x: 0.20, y: 0.47 } } },
+  { key: 'cow', emoji: '🐮', name: 'корівка', acc: 'корівку', gen: 'корівки', pron: 'вона',
+    soundText: 'му-у', soundLine: 'Корівка каже: му-у!',
+    foods: ['hay', 'apple'],
+    pos: { land: { x: 0.65, y: 0.56 }, port: { x: 0.62, y: 0.47 } } },
+  { key: 'sheep', emoji: '🐑', name: 'овечка', acc: 'овечку', gen: 'овечки', pron: 'вона',
+    soundText: 'бе-е', soundLine: 'Овечка каже: бе-е!',
+    foods: ['pumpkin', 'cabbage', 'hay'],
+    pos: { land: { x: 0.42, y: 0.43 }, port: { x: 0.48, y: 0.35 } } },
+  { key: 'chicken', emoji: '🐔', name: 'курочка', acc: 'курочку', gen: 'курочки', pron: 'вона',
+    soundText: 'ко-ко-ко', soundLine: 'Курочка каже: ко-ко-ко!',
+    foods: ['corn'],
+    pos: { land: { x: 0.77, y: 0.37 }, port: { x: 0.82, y: 0.34 } } },
+  { key: 'pig', emoji: '🐷', name: 'поросятко', acc: 'поросятко', gen: 'поросятка', pron: 'воно',
+    soundText: 'хрю-хрю', soundLine: 'Поросятко каже: хрю-хрю!',
+    foods: ['potato', 'pumpkin'],
+    pos: { land: { x: 0.30, y: 0.78 }, port: { x: 0.27, y: 0.72 } } },
+  { key: 'goat', emoji: '🐐', name: 'козеня', acc: 'козеня', gen: 'козеняти', pron: 'воно',
+    soundText: 'ме-е', soundLine: 'Козеня каже: ме-е!',
+    foods: ['cabbage', 'apple', 'carrot'],
+    pos: { land: { x: 0.57, y: 0.78 }, port: { x: 0.68, y: 0.72 } } },
+];
+
+// Ambient tap-toys: never hungry, tapping them is pure fun.
+const AMBIENT = [
+  { key: 'duck', emoji: '🦆', name: 'качечка', soundLine: 'Качечка каже: кря-кря!',
+    pos: { land: { x: 0.81, y: 0.86 }, port: { x: 0.72, y: 0.85 } } },
+  { key: 'horse', emoji: '🐴', name: 'коник', soundLine: 'Коник каже: і-го-го!',
+    pos: { land: { x: 0.92, y: 0.71 }, port: { x: 0.13, y: 0.60 } } },
+];
+
+// Food spots: big tappable zones; `style` picks the drawing routine.
+const SPOTS = [
+  { food: 'apple',   style: 'tree',  pos: { land: { x: 0.07, y: 0.30 }, port: { x: 0.15, y: 0.145 } } },
+  { food: 'carrot',  style: 'bed',   pos: { land: { x: 0.30, y: 0.20 }, port: { x: 0.48, y: 0.125 } } },
+  { food: 'cabbage', style: 'bed',   pos: { land: { x: 0.47, y: 0.20 }, port: { x: 0.18, y: 0.245 } } },
+  { food: 'corn',    style: 'bed',   pos: { land: { x: 0.64, y: 0.19 }, port: { x: 0.82, y: 0.125 } } },
+  { food: 'hay',     style: 'stack', pos: { land: { x: 0.93, y: 0.34 }, port: { x: 0.52, y: 0.24 } } },
+  { food: 'pumpkin', style: 'patch', pos: { land: { x: 0.07, y: 0.57 }, port: { x: 0.14, y: 0.345 } } },
+  { food: 'potato',  style: 'patch', pos: { land: { x: 0.10, y: 0.82 }, port: { x: 0.20, y: 0.86 } } },
+];
+
+const DECOR = {
+  coop:  { land: { x: 0.81, y: 0.195 }, port: { x: 0.85, y: 0.215 } },
+  barn:  { land: { x: 0.905, y: 0.55 }, port: { x: 0.88, y: 0.44 } },
+  pond:  { land: { x: 0.81, y: 0.875 }, port: { x: 0.72, y: 0.86 } },
+  sun:   { land: { x: 0.055, y: 0.10 }, port: { x: 0.09, y: 0.045 } },
+  sunflowers: { land: { x: 0.545, y: 0.075 }, port: { x: 0.62, y: 0.025 } },
+  helperHome: { land: { x: 0.47, y: 0.64 }, port: { x: 0.50, y: 0.59 } },
+};
+
+// The helper: a new vehicle rolls out of the barn after every round, then the list starts over.
+// Numbers are in drawing units (see vehicles.js): `s` scale, `left`/`right` extents of the body,
+// `cargo` where the food lies; `trailer` ones carry it in a wooden trailer instead.
+// `clip` is the recorded name.
+const VEHICLES = [
+  { key: 'tractor',   name: 'Трактор', clip: 'Трактор', s: 0.56, left: -52, right: 53, trailer: true, horn: 'low' },
+  { key: 'truck',     name: 'Вантажівка', clip: 'Вантажівка', s: 0.52, left: -122, right: 92, cargo: [-55, -96], horn: 'low' },
+  { key: 'firetruck', name: 'Пожежна машина', clip: 'Пожежна машина', s: 0.6, left: -82, right: 86, cargo: [-30, -92], horn: 'siren' },
+  { key: 'police',    name: 'Поліцейська машина', clip: 'Поліцейська машина', s: 0.52, left: -70, right: 70, trailer: true, horn: 'siren' },
+  { key: 'bus',       name: 'Автобус', clip: 'Автобус', s: 0.58, left: -90, right: 92, cargo: [-20, -104], rack: [-66, 28, -78], horn: 'low' },
+  { key: 'van',       name: 'Чорний бус', clip: 'Чорний бус!', s: 0.64, left: -66, right: 70, cargo: [-6, -104], rack: [-48, 38, -78], horn: 'beep' },
+  { key: 'car',       name: 'Червона гоночна машинка', clip: 'Червона гоночна', s: 0.52, left: -78, right: 72, trailer: true, horn: 'beep' },
+  { key: 'moto',      name: 'Мотоцикл', clip: 'Мотоцикл!', s: 0.56, left: -51, right: 53, trailer: true, horn: 'beep' },
+  { key: 'scooter',   name: 'Самокат', clip: 'Самокат!', s: 0.6, left: -31, right: 48, trailer: true, horn: 'bell' },
+];
+
+// The way the parade walks across the meadow (fractions, smoothed into a curve).
+const PARADE_WAY = {
+  land: [[-0.02, 0.70], [0.16, 0.65], [0.36, 0.63], [0.52, 0.67], [0.68, 0.65], [0.83, 0.68]],
+  port: [[0.13, 0.53], [0.50, 0.515], [0.82, 0.54], [0.82, 0.64], [0.50, 0.67], [0.14, 0.66]],
+};
+
+const UA = {
+  greetings: [
+    'Привіт, Ромчику! Ферма вже чекає!',
+    'Ходімо годувати тваринок!',
+    'Ромчику, тваринки хочуть гостинців!',
+  ],
+  intro: (a, f) => `Це ${a.name}. ${cap(a.name)} хоче ${f.acc}!`,
+  some: (f, n) => (n === 3 ? f.three : n === 2 ? f.two : f.acc),
+  introMany: (a, f, n) => `Це ${a.name}. ${cap(a.name)} хоче ${UA.some(f, n)}!`,
+  more: (f, n) => `${UA.count[n - 1]} Ще! Натисни на ${f.acc}!`,
+  enough: (a, n) => `${UA.count[n - 1]} Досить! А тепер натисни на ${a.acc}!`,
+  carry: (a, f) => `Несемо ${f.acc} до ${a.gen}!`,
+  tapAnimal: (a) => `А тепер натисни на ${a.acc}!`,
+  firstTake: (f) => `Спочатку візьмемо ${f.acc}!`,
+  alreadyCarrying: (a, f) => `У кошику вже є ${f.name}! Несемо до ${a.gen}!`,
+  fed: ['Смакота!', 'Тваринка радіє!', 'Молодець, Ромчику!', 'Дякуємо за гостинець!', 'Як смачно!'],
+  wrongFood: (got, wanted) => `Це ${got.name}. А треба ${wanted.acc}!`,
+  wrongAnimal: (a, target) => `Це ${a.name}. А гостинець чекає ${target.name}!`,
+  idleFood: (f) => `Ромчику, натисни на ${f.acc}!`,
+  idleAnimal: (a) => `${cap(a.name)} чекає гостинець! Натисни на ${a.acc}!`,
+  soundQ: (sound) => `Хто сказав ${sound}?`,
+  soundRight: (a) => `Так! Це ${a.name}! ${cap(a.soundText)}!`,
+  soundWrong: (a, sound) => `Це ${a.name}. ${cap(a.pron)} каже ${a.soundText}. А хто каже ${sound}?`,
+  soundReveal: (a) => `Ось ${a.name}! ${cap(a.soundText)}!`,
+  findFood: (f) => `Знайди ${f.acc}!`,
+  findRight: (f) => `Так! Ось ${f.name}!`,
+  findColorRight: (f) => `Так! Ось ${f.colorNom}!`,
+  findWrong: (got, wanted) => `Це ${got.name}. А де ${wanted.name}?`,
+  findReveal: (f) => `Ось ${f.name}!`,
+  count: ['Один!', 'Два!', 'Три!', 'Чотири!', 'Пʼять!'],
+  countIntro: 'Порахуймо тваринок!',
+  celebration: ['Ура! Усі тваринки ситі!', 'Ромчик нагодував ферму!', 'Свято на фермі!'],
+  fedAll: 'Пʼять тваринок нагодовано! Ура!',
+  again: 'Граємо ще! Хто тепер голодний?',
+  sunTap: 'Сонечко сміється!',
+  findLetter: (ch) => `Знайди букву ${ch}!`,
+  letterIs: (ch) => `Це буква ${ch}!`,
+  findNumber: (n) => `Знайди цифру ${n}!`,
+  numberIs: (n) => `Це цифра ${n}!`,
+  howMany: (f) => `Скільки тут ${f.genMany}?`,
+  howManyRight: (f, n) => `Так, ${n}! Молодець!`,
+  gift: (v) => `Подарунок! ${v.name}!`,
+};
+
+// The 16 most used Ukrainian letters, simple shapes first.
+const LETTERS = 'ОАМТНРСІКЛПЕВИДУ'.split('');
+
+/* ============================== Canvas & layout ============================== */
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// Logical coordinate system: the SHORTER screen side is always 540 logical px,
+// so entity sizes stay finger-friendly in both portrait and landscape.
+let scale = 1, worldW = 960, worldH = 540, S = 540, lastDpr = 1, bgGrad = null;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth || document.documentElement.clientWidth || 800;
+  const h = window.innerHeight || document.documentElement.clientHeight || 600;
+  scale = Math.min(w, h) / 540;
+  worldW = w / scale;
+  worldH = h / scale;
+  S = Math.min(worldW, worldH); // always 540, kept for readability
+  lastDpr = dpr;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+  bgGrad = ctx.createLinearGradient(0, 0, 0, worldH);
+  bgGrad.addColorStop(0, '#85d65e');
+  bgGrad.addColorStop(1, '#6cc04b');
+}
+window.addEventListener('resize', resize);
+resize();
+
+const isPortrait = () => worldH > worldW;
+// Convert a {land, port} fractional position to logical pixels.
+const PX = (pos) => {
+  const p = isPortrait() ? pos.port : pos.land;
+  return { x: p.x * worldW, y: p.y * worldH };
+};
+
+/* ============================== Audio (WebAudio SFX + music) ============================== */
+
+let actx = null, masterGain, musicGain, sfxGain, noiseBuf;
+let muted = false;
+try { muted = localStorage.getItem('rf_muted') === '1'; } catch (e) { /* private mode */ }
+
+function initAudio() {
+  if (actx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+    actx = new AC();
+    // iPhone: without this WebAudio is silent while the ringer switch is off.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+    masterGain = actx.createGain();
+    masterGain.gain.value = muted ? 0 : 0.9;
+    masterGain.connect(actx.destination);
+    musicGain = actx.createGain(); musicGain.gain.value = 0.3; musicGain.connect(masterGain);
+    sfxGain = actx.createGain(); sfxGain.gain.value = 0.9; sfxGain.connect(masterGain);
+    noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  } catch (e) { actx = null; }
+}
+
+// After a call or a locked screen iPhone leaves the sound 'interrupted' and only
+// a touch may bring it back, so this runs on every touch and on every return.
+function wakeAudio() {
+  if (!actx || document.hidden || actx.state === 'running' || actx.state === 'closed') return;
+  try {
+    const p = actx.resume();
+    if (p && p.catch) p.catch(() => { /* the next touch tries again */ });
+  } catch (e) { /* the next touch tries again */ }
+}
+for (const ev of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(ev, wakeAudio, true);
+window.addEventListener('pageshow', wakeAudio);
+window.addEventListener('focus', wakeAudio);
+
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+function tone({ freq, freqEnd, at = 0, len = 0.15, type = 'triangle', gain = 0.15, vibrato = 0 }) {
+  if (!actx) return;
+  const t = actx.currentTime + at;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (freqEnd) o.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t + len);
+  if (vibrato) {
+    const lfo = actx.createOscillator(), lg = actx.createGain();
+    lfo.frequency.value = 9; lg.gain.value = vibrato;
+    lfo.connect(lg); lg.connect(o.frequency);
+    lfo.start(t); lfo.stop(t + len + 0.02);
+  }
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g); g.connect(sfxGain);
+  o.start(t); o.stop(t + len + 0.03);
+}
+
+function noise({ at = 0, len = 0.2, gain = 0.15, fStart = 1000, fEnd = 300, type = 'lowpass' }) {
+  if (!actx) return;
+  const t = actx.currentTime + at;
+  const s = actx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+  const f = actx.createBiquadFilter(); f.type = type;
+  f.frequency.setValueAtTime(fStart, t);
+  f.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), t + len);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  s.connect(f); f.connect(g); g.connect(sfxGain);
+  s.start(t); s.stop(t + len + 0.03);
+}
+
+const SFX = {
+  tap()     { tone({ freq: hz(88), len: 0.06, gain: 0.1 }); },
+  pickup()  { tone({ freq: hz(91), len: 0.07, gain: 0.16 });
+              tone({ freq: hz(96), at: 0.06, len: 0.16, gain: 0.16 }); },
+  deliver() { [88, 91, 96].forEach((m, i) => tone({ freq: hz(m), at: i * 0.07, len: 0.14, gain: 0.15 }));
+              tone({ freq: hz(100), at: 0.21, len: 0.3, gain: 0.13 }); },
+  right()   { [91, 96, 100].forEach((m, i) => tone({ freq: hz(m), at: i * 0.07, len: 0.14, gain: 0.15 })); },
+  wrong()   { tone({ freq: 380, freqEnd: 290, len: 0.25, type: 'triangle', gain: 0.09 }); },
+  pop()     { noise({ len: 0.09, gain: 0.12, fStart: 1600, fEnd: 500 }); },
+  munch()   { noise({ len: 0.08, gain: 0.14, fStart: 700, fEnd: 250 });
+              noise({ at: 0.14, len: 0.08, gain: 0.12, fStart: 600, fEnd: 220 }); },
+  giggle()  { [96, 100, 103].forEach((m, i) => tone({ freq: hz(m), at: i * 0.06, len: 0.09, gain: 0.1, type: 'sine' })); },
+  fanfare() { [72, 76, 79, 84].forEach((m, i) =>
+                tone({ freq: hz(m), at: i * 0.13, len: i === 3 ? 0.6 : 0.14, gain: 0.16, type: 'square' }));
+              [60, 64, 67].forEach((m) => tone({ freq: hz(m), at: 0.39, len: 0.7, gain: 0.07, type: 'sine' })); },
+  honk(kind) {
+    if (kind === 'siren') [660, 880, 660, 880].forEach((f, i) => tone({ freq: f, at: i * 0.17, len: 0.18, type: 'triangle', gain: 0.13 }));
+    else if (kind === 'bell') [0, 0.16].forEach((at) => tone({ freq: 1760, at, len: 0.3, type: 'sine', gain: 0.13 }));
+    else [0, 0.2].forEach((at) => (kind === 'low' ? [185, 233] : [392, 494]).forEach((f) =>
+      tone({ freq: f, at, len: at ? 0.28 : 0.13, type: 'square', gain: 0.06 })));
+  },
+  countDing(n) { tone({ freq: hz(91 + n * 2), len: 0.12, gain: 0.15 }); },
+  animal(key) {
+    switch (key) {
+      case 'cow':   tone({ freq: 165, freqEnd: 105, len: 0.55, type: 'sawtooth', gain: 0.14, vibrato: 6 }); break;
+      case 'sheep': tone({ freq: 440, freqEnd: 330, len: 0.4, type: 'triangle', gain: 0.14, vibrato: 28 }); break;
+      case 'goat':  tone({ freq: 520, freqEnd: 390, len: 0.35, type: 'triangle', gain: 0.14, vibrato: 32 }); break;
+      case 'chicken': [880, 990, 880].forEach((f, i) => tone({ freq: f, at: i * 0.09, len: 0.06, type: 'square', gain: 0.08 })); break;
+      case 'pig':   [0, 0.13].forEach((at) => tone({ freq: 150, freqEnd: 90, at, len: 0.09, type: 'sawtooth', gain: 0.13 }));
+                    noise({ at: 0.26, len: 0.1, gain: 0.1, fStart: 500, fEnd: 200 }); break;
+      case 'rabbit': [0, 0.14].forEach((at) => tone({ freq: 300, freqEnd: 700, at, len: 0.12, type: 'sine', gain: 0.12 })); break;
+      case 'horse': tone({ freq: 900, freqEnd: 400, len: 0.5, type: 'triangle', gain: 0.12, vibrato: 40 }); break;
+      case 'duck':  [0, 0.14].forEach((at) => tone({ freq: 350, freqEnd: 240, at, len: 0.11, type: 'square', gain: 0.09 })); break;
+    }
+  },
+};
+
+// Gentle pastoral loop: pentatonic melody + soft bass, scheduled with the
+// classic lookahead pattern so it survives rAF jitter.
+const Music = {
+  step: 0, nextT: 0, timer: null,
+  melodyA: [72, 0, 76, 0, 79, 0, 76, 0, 74, 0, 72, 0, 74, 76, 0, 0,
+            72, 0, 76, 0, 81, 0, 79, 0, 76, 0, 74, 0, 72, 0, 0, 0],
+  melodyB: [79, 0, 76, 0, 74, 0, 72, 0, 74, 0, 76, 0, 79, 0, 81, 0,
+            79, 0, 76, 0, 74, 0, 76, 0, 72, 0, 0, 0, 0, 0, 0, 0],
+  bass: [48, 45, 41, 43],
+  useB: false,
+  start() {
+    if (!actx || this.timer) return;
+    this.step = 0; this.nextT = actx.currentTime + 0.1;
+    this.timer = setInterval(() => this.tick(), 100);
+  },
+  tick() {
+    if (!actx) return;
+    const stepLen = 60 / 84 / 2; // eighth notes at 84 BPM
+    if (this.nextT < actx.currentTime) this.nextT = actx.currentTime + 0.05; // timers were asleep: no burst
+    while (this.nextT < actx.currentTime + 0.4) {
+      const mel = this.useB ? this.melodyB : this.melodyA;
+      const m = mel[this.step];
+      // While muted, keep the loop phase advancing but create no nodes.
+      if (m && !muted) this.noteAt(hz(m), this.nextT, stepLen * 1.8, 'triangle', 0.05);
+      if (this.step % 8 === 0 && !muted) {
+        this.noteAt(hz(this.bass[(this.step / 8) | 0]), this.nextT, stepLen * 7, 'sine', 0.06);
+      }
+      this.step++;
+      if (this.step >= mel.length) { this.step = 0; this.useB = !this.useB; }
+      this.nextT += stepLen;
+    }
+  },
+  noteAt(freq, t, len, type, gain) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g); g.connect(musicGain);
+    o.start(t); o.stop(t + len + 0.05);
+  },
+  duck(on) {
+    if (!actx) return;
+    musicGain.gain.setTargetAtTime(on ? 0.1 : 0.3, actx.currentTime, 0.08);
+  },
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    Voice.stop();
+    if (actx) actx.suspend();
+  } else {
+    // Resume even when muted: masterGain at 0 keeps it silent, and the
+    // context state stays consistent for a later unmute.
+    wakeAudio();
+  }
+});
+
+/* ============================== Voice & speech bubble ============================== */
+
+const bubbleEl = document.getElementById('bubble');
+let bubbleTimer = null;
+
+function bubble(text) {
+  bubbleEl.textContent = text;
+  bubbleEl.classList.add('show');
+  clearTimeout(bubbleTimer);
+  // Longer phrases stay on screen longer.
+  const ms = clamp(1200 + text.length * 75, 2400, 6000);
+  bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), ms);
+}
+
+// The robotic system voice (speechSynthesis) is removed on purpose and must not
+// come back, not even as a fallback. All lines are Gemini TTS recordings (voice Leda)
+// from letters-voice.js; most sentences are put together from pieces. The bubble may
+// name the child, the recordings never do.
+const CAP = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+const SPOKEN = {
+  'Привіт, Ромчику! Ферма вже чекає!': 'Привіт! Ферма вже чекає!',
+  'Ромчику, тваринки хочуть гостинців!': 'Тваринки хочуть гостинців!',
+  'Молодець, Ромчику!': 'Молодець!',
+  'Ромчик нагодував ферму!': 'Ти нагодував усю ферму!',
+};
+// Which recordings say this line; null: nothing, or the caller plays its own pieces (letters, digits).
+function spoken(text) {
+  const t = text.replace(/\u02bc/g, "'");
+  const count = (w) => ['Один', 'Два', 'Три'].indexOf(w) + 1 + '!';
+  const line = { 'стриб-стриб': 'rabbit', 'му-у': 'cow', 'бе-е': 'sheep', 'ко-ко-ко': 'chicken', 'хрю-хрю': 'pig', 'ме-е': 'goat' };
+  const sound = (w) => ANIMALS.find((a) => a.key === line[w.toLowerCase()]).soundLine;
+  const cheer = pick(['Молодець!', 'Супер!', 'Чудово!']);
+  let m;
+  if (/^(Знайди букву|Це буква|Знайди цифру|Це цифра|Так, \d|Один!$|Два!$|Три!$|Чотири!$|П'ять!$)/.test(t)) return null;
+  if ((m = /^(Це .+)\. (.+) хоче (.+!)$/.exec(t))) return [m[1] + '!', m[2] + ' хоче...', m[3]];
+  if (/^Несемо /.test(t)) return ['Несемо гостинець!'];
+  if ((m = /^А тепер (натисни .+)$/.exec(t))) return ['А тепер...', CAP(m[1])];
+  if ((m = /^Спочатку візьмемо (.+)$/.exec(t))) return ['Спочатку візьмемо...', m[1]];
+  if (/^У кошику /.test(t)) return ['Несемо гостинець!'];
+  if ((m = /^(Один|Два|Три)! Ще! (Натисни .+)$/.exec(t))) return [count(m[1]), 'Ще!', m[2]];
+  if ((m = /^(Один|Два|Три)! Досить! А тепер (натисни .+)$/.exec(t))) return [count(m[1]), 'Досить!', CAP(m[2])];
+  if ((m = /^(Це .+)\. А треба (.+)$/.exec(t))) return [m[1] + '!', 'А треба...', m[2]];
+  if ((m = /^(Це .+)\. А гостинець чекає (.+)!$/.exec(t))) {
+    return [m[1] + '!', 'А тепер...', 'Натисни на ' + ANIMALS.find((a) => a.name === m[2]).acc + '!'];
+  }
+  if ((m = /^Ромчику, (натисни .+)$/.exec(t))) return [CAP(m[1])];
+  if ((m = / чекає гостинець! (Натисни .+)$/.exec(t))) return [m[1]];
+  if ((m = /^Так! (Це .+?)! (.+)!$/.exec(t))) return [m[1] + '!', sound(m[2]), cheer];
+  if ((m = /^(Це .+)\. .+ каже .+ А хто каже (.+)\?$/.exec(t))) return [m[1] + '!', 'Хто сказав ' + m[2] + '?'];
+  if ((m = /^Ось (.+?)! ([^!]+)!$/.exec(t))) return ['Це ' + m[1] + '!', sound(m[2])];
+  if ((m = /^Так! Ось (.+)!$/.exec(t))) return ['Це ' + m[1].split(' ').pop() + '!', cheer];
+  if ((m = /^(Це .+)\. А де (.+)\?$/.exec(t))) return [m[1] + '!', 'Знайди ' + Object.values(FOODS).find((f) => f.name === m[2]).acc + '!'];
+  if ((m = /^Ось (.+)!$/.exec(t))) return ['Це ' + m[1] + '!'];
+  if (/^Подарунок! /.test(t)) return ['Подарунок!'];
+  return [SPOKEN[t] || t];
+}
+const Voice = {
+  log: [],
+  // force interrupts, queue waits for its turn, otherwise the line is said only in silence.
+  say(text, { force = false, queue = false } = {}) {
+    const parts = spoken(text);
+    if (parts) {
+      if (force) Letters.say(parts);
+      else if (queue || !Letters.busy) Letters.queue(parts);
+    }
+    bubble(text);
+    this.log.push(text);
+    if (this.log.length > 30) this.log.shift();
+  },
+  stop() { Letters.stop(); Music.duck(false); },
+};
+
+// The player of recordings. A line is put together from pieces: 'Знайди букву' + 'К' + 'К'. If the file is not here yet, the game still
+// works: everything needed is also on screen. One player for all of them, so lines never overlap:
+// say() answers a tap and interrupts, queue() waits for its turn (counting, questions, names).
+const Letters = {
+  run: 0, nodes: [], cache: {}, busy: false, line: [],
+  // How many letters were found so far; the next new letter follows from it.
+  found: (() => {
+    try { return Math.max(0, parseInt(localStorage.getItem('rf_letters'), 10) || 0); }
+    catch (e) { return 0; }
+  })(),
+  save() {
+    this.found++;
+    try { localStorage.setItem('rf_letters', String(this.found)); } catch (e) { /* private mode */ }
+  },
+  // Each new letter is followed by a review of an earlier one; later on all of them mix.
+  next() {
+    const i = this.found >> 1;
+    if (i >= LETTERS.length) return pick(LETTERS);
+    return this.found % 2 && i > 0 ? LETTERS[randi(0, i - 1)] : LETTERS[i];
+  },
+  stop() {
+    this.run++;
+    this.nodes.forEach((n) => { try { n.onended = null; n.stop(); } catch (e) { /* already over */ } });
+    this.nodes = [];
+    this.line = [];
+    this.busy = false;
+  },
+  clip(key, take) {
+    const all = (window.LETTER_CLIPS || {})[key];
+    if (!all) return Promise.resolve(null);
+    const n = take % all.length, id = key + n;
+    if (!this.cache[id]) {
+      this.cache[id] = new Promise((ok) => {
+        const bin = atob(all[n]), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        actx.decodeAudioData(bytes.buffer, ok, () => ok(null)); // callback form for old Safari
+      });
+    }
+    return this.cache[id];
+  },
+  say(keys) {
+    this.stop();
+    if (actx && !muted) this.play(keys);
+  },
+  queue(keys) {
+    if (!actx || muted) return;
+    if (!this.busy) { this.play(keys); return; }
+    this.line.push({ keys, at: performance.now() });
+    if (this.line.length > 4) this.line.shift();
+  },
+  advance() {
+    this.busy = false;
+    this.nodes = [];
+    // A line that waited too long is about something already gone.
+    let l;
+    do { l = this.line.shift(); } while (l && performance.now() - l.at > 7000);
+    if (l) this.play(l.keys); else Music.duck(false);
+  },
+  play(keys) {
+    const run = this.run, take = randi(0, 2);
+    this.busy = true;
+    Promise.all(keys.map((k, i) => this.clip(k, take + (i && k === keys[i - 1] ? 1 : 0)))).then((bufs) => {
+      if (run !== this.run) return;
+      let t = actx.currentTime + 0.03;
+      bufs.forEach((buf, i) => {
+        if (!buf) return;
+        if (i && keys[i] === keys[i - 1]) t += 0.25;
+        const src = actx.createBufferSource();
+        src.buffer = buf;
+        src.connect(masterGain);
+        src.start(t);
+        this.nodes.push(src);
+        t += buf.duration;
+      });
+      const last = this.nodes[this.nodes.length - 1];
+      if (!last) { this.advance(); return; }
+      Music.duck(true);
+      last.onended = () => { if (run === this.run) this.advance(); };
+    }).catch(() => { if (run === this.run) this.advance(); });
+  },
+};
+
+/* ============================== Game state ============================== */
+
+const game = {
+  state: 'title', // 'title' | 'playing' | 'celebration'
+  time: 0,
+  fed: 0,
+  round: 0,
+  queue: [],          // animals to feed this round
+  miniTypes: [],      // mini-task types left this round
+  celebT: 0,          // time inside celebration
+  celebCount: 0,      // hearts counted so far during celebration
+  celebDone: false,
+  scene: 'parade',    // inside celebration: 'parade' | 'gift'
+  giftT: 0,           // time inside the gift scene
+  giftSaid: false,
+  fedList: [],        // animals fed this round, in order: they walk in the parade
+  pieces: [],         // how many pieces each animal of this round asks for
+};
+
+// One live feeding request at a time. phase:
+// 'needFood' → child must tap the right food (again and again while got < need)
+// 'goingToFood' → vehicle is on its way to the food
+// 'carrying' → food in basket, child must tap the animal
+// 'goingToAnimal' → vehicle is on its way to the animal
+// 'feeding' → eating animation plays
+let request = null;
+
+// Optional mini-task between feedings. Type: 'sound', 'findFood', 'findColor', or one
+// with signs to choose from: 'letter', 'number', 'howMany'.
+let miniTask = null;
+
+// Runtime entities (positions are fractions, converted via PX() when used).
+const animals = ANIMALS.map((def) => ({
+  def, bounceT: rand(0, TAU), fedT: 0, jumpT: 0, sayT: 0,
+}));
+const ambient = AMBIENT.map((def) => ({ def, bounceT: rand(0, TAU) }));
+const spots = SPOTS.map((def) => ({
+  def, food: FOODS[def.food], bobT: rand(0, TAU), popT: 0,
+}));
+
+// How many vehicles have rolled out of the barn so far; the last one is the helper.
+const Garage = {
+  n: (() => {
+    try {
+      const v = parseInt(localStorage.getItem('rf_vehicle'), 10);
+      return v > 0 && v < 1e6 ? v : 0;
+    } catch (e) { return 0; }
+  })(),
+  current() { return VEHICLES[this.n % VEHICLES.length]; },
+  unlock() {
+    this.n++;
+    try { localStorage.setItem('rf_vehicle', String(this.n)); } catch (e) { /* private mode */ }
+  },
+};
+
+const helper = {
+  kind: Garage.current(),
+  fx: PX(DECOR.helperHome).x / worldW, fy: PX(DECOR.helperHome).y / worldH,
+  target: null,        // { fx, fy } in fractions
+  speed: 250,          // logical px per second
+  carrying: null,      // food key
+  load: 0,             // pieces of it on board
+  roll: 0,             // distance driven, turns the wheels
+  honkT: 0, bobT: 0, dir: 1,
+  keys: { up: false, down: false, left: false, right: false },
+};
+
+// Feed animation: food flies from the vehicle into the animal.
+let feedAnim = null; // { animal, food, n, t }
+let hops = [];       // pieces of food jumping from a bed into the vehicle: { food, x, y, t }
+
+const particles = [];  // hearts, sparkles
+const confetti = [];
+const floats = [];     // rising big numbers
+const butterflies = [
+  { fx: rand(0.2, 0.8), fy: rand(0.2, 0.6), a: rand(0, TAU), t: rand(0, 9) },
+  { fx: rand(0.2, 0.8), fy: rand(0.2, 0.6), a: rand(0, TAU), t: rand(0, 9) },
+];
+const clouds = [
+  { fx: rand(0.1, 0.5), fy: 0.05, v: 0.006, s: 1 },
+  { fx: rand(0.5, 0.9), fy: 0.11, v: 0.004, s: 0.7 },
+];
+// Static grass tufts and flowers, in fractions (resize-proof).
+const tufts = Array.from({ length: 70 }, () => ({ fx: Math.random(), fy: Math.random() }));
+const flowers = Array.from({ length: 14 }, () => ({
+  fx: Math.random(), fy: Math.random(), c: pick(['#ff8fab', '#ffd000', '#fff', '#c77dff']),
+}));
+
+let sunSpinT = 0;
+
+// Game-time scheduler — cleared on every big transition so stale
+// callbacks can never fire into a new phase.
+let pending = [];
+function after(sec, fn) { pending.push({ at: game.time + sec, fn }); }
+function clearPending() { pending = []; }
+
+const animalByKey = (key) => animals.find((a) => a.def.key === key);
+const spotByFood = (key) => spots.find((s) => s.def.food === key);
+
+/* ============================== Particles ============================== */
+
+function spawnHearts(x, y, n = 6) {
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      type: 'heart', x: x + rand(-28, 28), y: y + rand(-20, 0),
+      vx: rand(-22, 22), vy: rand(-95, -55),
+      life: 1.1, maxLife: 1.1, r: rand(6, 11), color: '#ff5d8f',
+    });
+  }
+}
+
+function spawnSparkles(x, y, n = 12) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU, sp = rand(60, 140);
+    particles.push({
+      type: 'spark', x, y,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 50,
+      life: 0.8, maxLife: 0.8, r: rand(4, 8),
+      color: ['#ffd000', '#fff', '#ff8fab'][i % 3],
+    });
+  }
+}
+
+function spawnRipple(x, y) {
+  particles.push({ type: 'ripple', x, y, life: 0.7, maxLife: 0.7, r: 12 });
+}
+
+function burstConfetti() {
+  for (let i = 0; i < 120; i++) {
+    confetti.push({
+      x: rand(0, worldW), y: rand(-worldH * 0.3, -10),
+      vx: rand(-30, 30), vy: rand(70, 170),
+      rot: rand(0, TAU), vr: rand(-5, 5), s: rand(5, 10),
+      color: ['#ff5d8f', '#ffd000', '#4cc9f0', '#80ed99', '#c77dff', '#ff8c1a'][i % 6],
+    });
+  }
+}
+
+function spawnFloat(text, x, y, size = 90) {
+  floats.push({ text, x, y, age: 0, maxAge: 1.4, size });
+}
+
+/* ============================== Feeding flow ============================== */
+
+let lastFedKey = null;
+
+function startRound() {
+  game.fed = 0;
+  game.round++;
+  const q = shuffle(animals).slice(0, GOAL_FED);
+  // Avoid starting the new round with the animal we just fed.
+  if (lastFedKey && q[0].def.key === lastFedKey && q.length > 1) {
+    [q[0], q[1]] = [q[1], q[0]];
+  }
+  game.queue = q;
+  game.miniTypes = shuffle(['sound', 'findFood', 'findColor']);
+  // Every new kind of task opens the round it first appears in, then mixes with the others.
+  if (game.round === 3) game.miniTypes.unshift('number');
+  else if (game.round === 4) game.miniTypes.unshift('howMany');
+  else if (game.round > 4) game.miniTypes = shuffle([...game.miniTypes, 'number', 'howMany']);
+  game.fedList = [];
+  game.pieces = planPieces(game.round);
+  hops = [];
+  request = null;
+  miniTask = null;
+}
+
+// Rounds 1–2: one piece each. Then one animal asks for two, later more of them for two or three.
+// The first animal of a round always asks for one.
+function planPieces(round) {
+  const many = round < 3 ? [] : round < 5 ? [2] : round < 7 ? [2, 3] : [2, 3, 3];
+  const rest = many.concat(Array(GOAL_FED - 1 - many.length).fill(1));
+  return [1, ...shuffle(rest)];
+}
+
+function nextRequest() {
+  const animal = game.queue.shift();
+  if (!animal) { startCelebration(); return; }
+  const food = FOODS[pick(animal.def.foods)];
+  request = {
+    animal, food,
+    phase: 'needFood',
+    need: game.pieces[game.fed] || 1, // pieces of food wanted
+    got: 0,         // pieces already on board
+    owed: 0,        // taps not turned into pieces yet
+    pickT: 0,       // pause before the next piece jumps
+    stay: false,    // stands by the bed after a piece: the next one needs a tap
+    phaseT: 0,      // seconds in the current phase (drives hints)
+    hintLevel: 0,   // 0 none, 1 voice+glow, 2 dotted path, 3 big glow
+    nextVoiceAt: 8, // when the next spoken nudge is due
+  };
+  helper.carrying = null;
+  helper.load = 0;
+  Voice.say(request.need > 1 ? UA.introMany(animal.def, food, request.need) : UA.intro(animal.def, food),
+    { queue: true, emotion: 'calm' });
+}
+
+function setPhase(phase) {
+  if (!request) return;
+  request.phase = phase;
+  request.phaseT = 0;
+  request.hintLevel = 0;
+  request.nextVoiceAt = 8;
+}
+
+function moveHelperTo(pos, frac) {
+  // Positions tied to an entity are re-read every frame (see updateHelper), so
+  // this target only matters for strolls over plain ground.
+  helper.target = frac ? { fx: pos.x, fy: pos.y } : { fx: pos.x / worldW, fy: pos.y / worldH };
+}
+
+function onFoodTap(spot) {
+  if (!request || miniTask) { spotPop(spot); return; }
+  const { phase } = request;
+  if (phase === 'needFood') {
+    if (spot.def.food === request.food.key) {
+      SFX.tap();
+      spotPop(spot);
+      owePiece();
+      if (nearFood()) return; // already here: updateHelper loads it
+      setPhase('goingToFood');
+      moveHelperTo(PX(spot.def.pos));
+      if (request.need === 1) Voice.say(UA.carry(request.animal.def, request.food), { force: true, emotion: 'warm' });
+    } else {
+      SFX.wrong();
+      Voice.say(UA.wrongFood(FOODS[spot.def.food], request.food), { force: true, emotion: 'calm' });
+      request.hintLevel = Math.max(request.hintLevel, 1);
+    }
+  } else if (phase === 'carrying' || phase === 'goingToAnimal') {
+    Voice.say(UA.alreadyCarrying(request.animal.def, request.food), { emotion: 'calm' });
+  } else if (phase === 'goingToFood') {
+    SFX.tap(); // already on the way: a quick second tap means one more piece
+    if (spot.def.food === request.food.key) { spotPop(spot); owePiece(); }
+  }
+}
+
+function owePiece() {
+  request.owed = Math.min(request.owed + 1, request.need - request.got);
+}
+
+// Vehicles are wide, so "next to it" is an ellipse.
+const near = (p, q, rx, ry) => ((p.x - q.x) / rx) ** 2 + ((p.y - q.y) / ry) ** 2 < 1;
+const nearFood = () => near(helperPos(), PX(spotByFood(request.food.key).def.pos), 100, 72);
+
+function onAnimalTap(an) {
+  // Mini-task taps are handled separately.
+  if (miniTask) { miniTaskAnimalTap(an); return; }
+  an.jumpT = 0.45;
+  if (!request) { SFX.animal(an.def.key); maybeSayAnimal(an); return; }
+  const { phase } = request;
+  const isTarget = an === request.animal;
+  if (phase === 'carrying' || phase === 'goingToAnimal') {
+    if (isTarget) {
+      if (phase === 'carrying') {
+        SFX.tap();
+        setPhase('goingToAnimal');
+        moveHelperTo(PX(an.def.pos));
+      }
+    } else {
+      SFX.animal(an.def.key);
+      SFX.wrong();
+      Voice.say(UA.wrongAnimal(an.def, request.animal.def), { force: true, emotion: 'calm' });
+      request.hintLevel = Math.max(request.hintLevel, 1);
+    }
+  } else if (phase === 'needFood' || phase === 'goingToFood') {
+    SFX.animal(an.def.key);
+    if (isTarget) {
+      Voice.say(request.need > 1 ? `Спочатку візьмемо ${UA.some(request.food, request.need)}!` : UA.firstTake(request.food), { force: true, emotion: 'calm' });
+      request.hintLevel = Math.max(request.hintLevel, 1);
+    } else {
+      maybeSayAnimal(an);
+    }
+  }
+}
+
+// Tap-toy voice is probability-gated so it never becomes noise.
+function maybeSayAnimal(an) {
+  if (Math.random() < 0.5) Voice.say(an.def.soundLine, { emotion: 'fun' });
+}
+
+function spotPop(spot) {
+  spot.popT = 0.35;
+}
+
+// One piece jumps on board. The last one turns the errand into a delivery.
+function pickupFood() {
+  if (!request) return;
+  const spot = spotByFood(request.food.key), p = PX(spot.def.pos);
+  request.got++;
+  request.owed = Math.max(0, request.owed - 1);
+  request.pickT = 0.45;
+  request.stay = true;
+  helper.carrying = request.food.key;
+  helper.load = request.got;
+  helper.target = null;
+  hops.push({ food: request.food, x: p.x / worldW, y: p.y / worldH, t: 0 });
+  SFX.pickup();
+  spotPop(spot);
+  spawnSparkles(p.x, p.y, 10);
+  if (request.need > 1) {
+    spawnFloat(String(request.got), p.x, p.y - 30, 70);
+  }
+  if (request.got < request.need) {
+    setPhase('needFood');
+    Voice.say(UA.more(request.food, request.got), { force: true, emotion: 'calm' });
+  } else {
+    setPhase('carrying');
+    Voice.say(request.need > 1 ? UA.enough(request.animal.def, request.need) : UA.tapAnimal(request.animal.def), { force: request.need > 1, queue: true, emotion: 'calm' });
+  }
+}
+
+function startFeeding() {
+  if (!request) return;
+  helper.target = null;
+  setPhase('feeding');
+  feedAnim = { animal: request.animal, food: request.food, n: Math.max(1, helper.load), t: 0 };
+  helper.carrying = null;
+  helper.load = 0;
+  hops = [];
+}
+
+const FEED_FLY = 0.55, FEED_GAP = 0.18;
+
+function finishFeeding() {
+  const an = request.animal;
+  const p = PX(an.def.pos);
+  an.fedT = 1.4;
+  game.fed++;
+  game.hudPop = 0.45;
+  lastFedKey = an.def.key;
+  game.fedList.push(an);
+  if (window.Stats) Stats.used(an.def.name);
+  SFX.deliver();
+  SFX.munch();
+  SFX.countDing(game.fed);
+  spawnHearts(p.x, p.y - 30, 7);
+  spawnSparkles(p.x, p.y, 12);
+  spawnFloat(String(game.fed), p.x, p.y - 90);
+  Voice.say(UA.count[game.fed - 1], { force: true, emotion: 'excited' });
+  Letters.queue([game.fed + '!']);
+  Voice.say(pick(UA.fed), { queue: true, emotion: 'warm' });
+  feedAnim = null;
+  request = null;
+  if (game.fed >= GOAL_FED) {
+    after(1.6, startCelebration);
+  } else if (game.fed === 1 || game.fed === 3) {
+    after(2.2, startLetterTask);
+  } else if ((game.fed === 2 || game.fed === 4) && game.miniTypes.length && Math.random() < 0.75) {
+    after(2.2, startMiniTask);
+  } else {
+    after(2.2, nextRequest);
+  }
+}
+
+/* ============================== Mini-tasks ============================== */
+
+function startMiniTask() {
+  const type = game.miniTypes.shift() || 'sound';
+  if (type === 'number' || type === 'howMany') { startNumberTask(type); return; }
+  if (type === 'sound') {
+    const an = pick(animals);
+    miniTask = { type, animal: an, t: 0, prompted: false };
+    SFX.animal(an.def.key);
+    Voice.say(UA.soundQ(an.def.soundText), { force: true, emotion: 'calm' });
+  } else {
+    const spot = pick(spots);
+    const food = FOODS[spot.def.food];
+    miniTask = { type, food, t: 0 };
+    const line = type === 'findColor' ? food.colorFind : UA.findFood(food);
+    Voice.say(line, { force: true, emotion: 'calm' });
+  }
+}
+
+// Beds for the signs, far enough apart for them not to cover each other.
+function signPlaces(n) {
+  let best = [];
+  for (let k = 0; k < 40 && best.length < n; k++) {
+    const got = [];
+    for (const s of shuffle(spots)) {
+      const p = PX(s.def.pos);
+      if (got.length < n && got.every((q) => { const r = PX(q.def.pos); return Math.abs(p.x - r.x) > 96 || Math.abs(p.y - r.y) > 112; })) got.push(s);
+    }
+    if (got.length > best.length) best = got;
+  }
+  return best.concat(shuffle(spots.filter((s) => !best.includes(s)))).slice(0, n);
+}
+
+// Three wooden signs (four from round 6) stand on the food beds; tap the wanted one.
+function putSigns(type, ch, pool, extra) {
+  const wrong = shuffle(pool.filter((c) => c !== ch)).slice(0, game.round >= 6 ? 3 : 2);
+  const chars = shuffle([ch, ...wrong]), places = signPlaces(chars.length);
+  miniTask = { type, ch, t: 0, signs: chars.map((c, i) => ({ ch: c, spot: places[i], wobT: 0 })), ...extra };
+  askSign();
+}
+
+function startLetterTask() {
+  // Wrong options come from the letters met so far, plus a few that come next.
+  putSigns('letter', Letters.next(), LETTERS.slice(0, clamp((Letters.found >> 1) + 3, 4, LETTERS.length)));
+}
+
+// 'number': find the digit. 'howMany': count the food on the card, then find the digit.
+function startNumberTask(type) {
+  const digits = ['1', '2', '3', '4', '5'];
+  const ch = pick(type === 'howMany' ? digits.slice(1) : digits);
+  putSigns(type, ch, digits, type === 'howMany' ? { food: FOODS[pick(spots).def.food] } : {});
+}
+
+// What the voice says for this sign: letters by name, digits as they are counted.
+const signClip = (ch) => (miniTask.type === 'letter' ? ch : ch + '!');
+const signName = (ch) => (miniTask.type === 'letter' ? UA.letterIs(ch) : UA.numberIs(ch));
+
+function askSign() {
+  const { type, ch, food } = miniTask;
+  Voice.say(type === 'letter' ? UA.findLetter(ch) : type === 'number' ? UA.findNumber(ch) : UA.howMany(food), { force: true, emotion: 'calm' });
+  if (type === 'letter') Letters.queue(['Знайди букву', ch, ch]);
+  else if (type === 'number') Letters.queue(['Знайди', ch + '!']);
+}
+
+function signPos(sign) {
+  const p = PX(sign.spot.def.pos);
+  return { x: clamp(p.x, 56, worldW - 56), y: p.y + 12 };
+}
+
+function signNote(ok) {
+  const helped = ok && miniTask.t > 9; // the glow gave it away: not a learned answer
+  if (window.Stats && !miniTask.noted && !helped) Stats.answer(miniTask.type === 'letter' ? 'letter' : 'number', miniTask.ch, ok);
+  miniTask.noted = true; // only the first try counts
+}
+
+function signTap(x, y) {
+  const sign = nearest(miniTask.signs, signPos, x, y, 66);
+  if (!sign) return false;
+  const letter = miniTask.type === 'letter', what = letter ? 'Це буква' : 'Це цифра';
+  Voice.say(signName(sign.ch), { force: true, emotion: 'warm' });
+  signNote(sign.ch === miniTask.ch);
+  if (sign.ch === miniTask.ch) {
+    const p = signPos(sign), praise = pick(['Молодець!', 'Супер!', 'Чудово!']);
+    SFX.right();
+    spawnSparkles(p.x, p.y, 20);
+    spawnFloat(sign.ch, p.x, p.y - 40, 110);
+    if (miniTask.type === 'howMany') Voice.say(UA.howManyRight(miniTask.food, sign.ch), { force: true, emotion: 'excited' });
+    Letters.say(miniTask.type === 'howMany' ? [signClip(sign.ch), praise] : [what, signClip(sign.ch), praise]);
+    if (letter && miniTask.t <= 9) Letters.save();
+    endMiniTask();
+  } else {
+    SFX.wrong();
+    sign.wobT = 0.6;
+    miniTask.t = Math.min(miniTask.t, 9);
+    Letters.say([what, signClip(sign.ch)].concat(
+      letter ? ['Знайди букву', miniTask.ch] : miniTask.type === 'number' ? ['Знайди', signClip(miniTask.ch)] : []));
+  }
+  return true;
+}
+
+function drawSigns() {
+  for (const s of miniTask.signs) {
+    const p = signPos(s), right = s.ch === miniTask.ch;
+    if (right && miniTask.t > 9) drawGlow(p.x, p.y, 110, 1);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.sin(s.wobT * 30) * s.wobT * 0.3);
+    const k = Math.min(1, miniTask.t * 4) * (right && miniTask.t > 9 ? 1 + Math.sin(game.time * 6) * 0.06 : 1);
+    ctx.scale(k, k);
+    ctx.fillStyle = '#8a5a2b';
+    rr(-7, 30, 14, 34, 4); ctx.fill();
+    rr(-42, -42, 84, 84, 16); ctx.fill();
+    ctx.fillStyle = '#fff3d6';
+    rr(-35, -35, 70, 70, 11); ctx.fill();
+    drawOutlinedText(s.ch, 0, 4, 58, '#2b2d42', '#fff3d6');
+    ctx.restore();
+  }
+  // What is wanted, in place of the hearts: the sign itself or the food to count.
+  const n = miniTask.type === 'howMany' ? +miniTask.ch : 0, w = n ? n * 42 + 24 : 132;
+  ctx.fillStyle = '#fff';
+  rr(worldW / 2 - w / 2, 6, w, 72, 20); ctx.fill();
+  ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 5; ctx.stroke();
+  if (n) {
+    for (let i = 0; i < n; i++) drawEmoji(miniTask.food.emoji, worldW / 2 + (i - (n - 1) / 2) * 42, 43, 36);
+  } else {
+    drawEmoji('🔎', worldW / 2 - 30, 42, 38);
+    drawOutlinedText(miniTask.ch, worldW / 2 + 28, 45, 56, '#e63946', '#fff');
+  }
+}
+
+function miniTaskAnimalTap(an) {
+  an.jumpT = 0.45;
+  if (!miniTask) return;
+  if (miniTask.type === 'sound') {
+    if (an === miniTask.animal) {
+      SFX.animal(an.def.key);
+      SFX.right();
+      const p = PX(an.def.pos);
+      spawnSparkles(p.x, p.y, 16);
+      Voice.say(UA.soundRight(an.def), { force: true, emotion: 'excited' });
+      endMiniTask();
+    } else {
+      SFX.animal(an.def.key);
+      Voice.say(UA.soundWrong(an.def, miniTask.animal.def.soundText), { force: true, emotion: 'calm' });
+    }
+  } else {
+    // findFood / findColor: animals are just toys here.
+    SFX.animal(an.def.key);
+  }
+}
+
+function miniTaskFoodTap(spot) {
+  if (!miniTask || miniTask.type === 'sound' || miniTask.signs) return;
+  const food = FOODS[spot.def.food];
+  if (food === miniTask.food) {
+    SFX.right();
+    spotPop(spot);
+    const p = PX(spot.def.pos);
+    spawnSparkles(p.x, p.y, 16);
+    const line = miniTask.type === 'findColor' ? UA.findColorRight(food) : UA.findRight(food);
+    Voice.say(line, { force: true, emotion: 'excited' });
+    endMiniTask();
+  } else {
+    SFX.wrong();
+    Voice.say(UA.findWrong(food, miniTask.food), { force: true, emotion: 'calm' });
+  }
+}
+
+function revealMiniTask() {
+  if (!miniTask) return;
+  if (miniTask.signs) {
+    const p = signPos(miniTask.signs.find((s) => s.ch === miniTask.ch));
+    spawnSparkles(p.x, p.y, 20);
+    spawnFloat(miniTask.ch, p.x, p.y - 40, 110);
+    Voice.say(signName(miniTask.ch), { force: true, emotion: 'warm' });
+    Letters.queue([miniTask.type === 'letter' ? 'Це буква' : 'Це цифра', signClip(miniTask.ch)]);
+  } else if (miniTask.type === 'sound') {
+    const an = miniTask.animal;
+    const p = PX(an.def.pos);
+    an.jumpT = 0.6;
+    SFX.animal(an.def.key);
+    spawnSparkles(p.x, p.y, 16);
+    Voice.say(UA.soundReveal(an.def), { force: true, emotion: 'warm' });
+  } else {
+    const spot = spotByFood(miniTask.food.key);
+    if (spot) { spotPop(spot); spawnSparkles(PX(spot.def.pos).x, PX(spot.def.pos).y, 16); }
+    Voice.say(UA.findReveal(miniTask.food), { force: true, emotion: 'warm' });
+  }
+  endMiniTask();
+}
+
+function endMiniTask() {
+  miniTask = null;
+  after(1.8, nextRequest);
+}
+
+/* ============================== Celebration: parade, then a gift ============================== */
+
+// Parade: the vehicle leads, the animals fed this round follow it across the meadow and are
+// counted one by one. Gift: the barn doors open and a new vehicle drives out. Together ~13 s.
+const PARADE = { gather: 1.3, countFrom: 1.7, step: 0.95, end: 7.4, gap: 74, lead: 100 };
+const GIFT = { cover: 0.5, open: 0.6, out: 1.3, drive: 1.2, shown: 5.0, end: 5.7 };
+
+function startCelebration() {
+  if (window.Stats) Stats.level();
+  clearPending();
+  request = null;
+  miniTask = null;
+  feedAnim = null;
+  hops = [];
+  helper.target = null;
+  helper.carrying = null;
+  helper.load = 0;
+  game.state = 'celebration';
+  game.scene = 'parade';
+  game.celebT = 0;
+  game.celebCount = 0;
+  game.celebDone = false;
+  game.giftT = 0;
+  game.giftSaid = false;
+  game.giftRush = 0;
+  paradeFrom = { fx: helper.fx, fy: helper.fy };
+  Garage.unlock(); // saved at once: closing the game mid-parade does not lose the gift
+  burstConfetti();
+  SFX.fanfare();
+  Voice.say(pick(UA.celebration), { force: true, emotion: 'excited' });
+  animals.forEach((a) => { a.fedT = 0; a.jumpT = 0; });
+}
+
+let paradeFrom = { fx: 0.5, fy: 0.6 };
+let way = null; // the parade curve for the current screen size
+
+function paradeWay() {
+  if (way && way.w === worldW && way.h === worldH) return way;
+  const p = (isPortrait() ? PARADE_WAY.port : PARADE_WAY.land).map(([x, y]) => [x * worldW, y * worldH]);
+  const pts = [];
+  // Catmull-Rom through the points, cut into short straight pieces.
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[Math.max(0, i - 1)], b = p[i], c = p[i + 1], d = p[Math.min(p.length - 1, i + 2)];
+    for (let k = 0; k < 16; k++) {
+      const t = k / 16, at = (n) => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t * t
+        + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t * t * t);
+      pts.push({ x: at(0), y: at(1) });
+    }
+  }
+  pts.push({ x: p[p.length - 1][0], y: p[p.length - 1][1] });
+  let s = 0;
+  pts.forEach((q, i) => { if (i) s += dist(q.x, q.y, pts[i - 1].x, pts[i - 1].y); q.s = s; });
+  way = { w: worldW, h: worldH, pts, len: s };
+  return way;
+}
+
+function wayAt(s) {
+  const { pts, len } = paradeWay();
+  const d = clamp(s, 0, len);
+  let i = 1;
+  while (i < pts.length - 1 && pts[i].s < d) i++;
+  const a = pts[i - 1], b = pts[i], k = (d - a.s) / (b.s - a.s || 1);
+  return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), dx: b.x - a.x };
+}
+
+const smooth = (t) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };
+
+// How far along the way the vehicle is; the last animal always stays on the way behind it.
+function paradeLead() {
+  const from = PARADE.lead + PARADE.gap * (game.fedList.length - 1) + 40;
+  const k = clamp((game.celebT - PARADE.gather * 0.6) / (PARADE.end - PARADE.gather * 0.6), 0, 1);
+  return lerp(from, Math.max(from, paradeWay().len), k);
+}
+
+const paradeOn = () => game.state === 'celebration' && (game.scene === 'parade' || game.giftT < GIFT.cover);
+
+// Where an animal is right now: at home, or in the parade line.
+function animalPos(a) {
+  const home = PX(a.def.pos);
+  const i = paradeOn() ? game.fedList.indexOf(a) : -1;
+  if (i < 0) return home;
+  const p = wayAt(paradeLead() - PARADE.lead - PARADE.gap * i), k = smooth(game.celebT / PARADE.gather);
+  return { x: lerp(home.x, p.x, k), y: lerp(home.y, p.y, k) };
+}
+
+function updateParade(dt) {
+  game.celebT += dt;
+  const old = helperPos(), p = wayAt(paradeLead()), k = smooth(game.celebT / PARADE.gather);
+  helper.fx = lerp(paradeFrom.fx, p.x / worldW, k);
+  helper.fy = lerp(paradeFrom.fy, p.y / worldH, k);
+  const now = helperPos(), step = dist(old.x, old.y, now.x, now.y);
+  helper.moving = step > 0.01;
+  helper.bobT += dt;
+  helper.roll += Math.min(step, 40); // a rotation of the phone is not a drive
+  if (Math.abs(now.x - old.x) > 0.3) helper.dir = now.x > old.x ? 1 : -1;
+
+  const total = game.fedList.length;
+  const target = clamp(Math.floor((game.celebT - PARADE.countFrom) / PARADE.step) + 1, 0, total);
+  while (game.celebCount < target) {
+    const a = game.fedList[game.celebCount++];
+    a.jumpT = 0.45;
+    const q = animalPos(a);
+    game.hudPop = 0.45;
+    SFX.countDing(game.celebCount);
+    Letters.queue([game.celebCount + '!']);
+    Voice.say(UA.count[game.celebCount - 1], { queue: true, emotion: 'excited' });
+    spawnSparkles(q.x, q.y - 40, 8);
+  }
+  if (!game.celebDone && game.celebT > PARADE.countFrom + PARADE.step * total) {
+    game.celebDone = true;
+    Voice.say(UA.fedAll, { queue: true, emotion: 'warm' });
+  }
+  if (game.celebT > 3 && game.celebT < 6 && confetti.length < 30) burstConfetti();
+  if (game.celebT >= PARADE.end) game.scene = 'gift';
+}
+
+function updateGift(dt) {
+  const was = game.giftT, t = game.giftT += dt;
+  const at = (m) => was < m && t >= m;
+  if (at(GIFT.cover)) {
+    // The barn hides the farm: everybody goes home, the new vehicle takes over.
+    helper.kind = Garage.current();
+    helper.fx = PX(DECOR.helperHome).x / worldW;
+    helper.fy = PX(DECOR.helperHome).y / worldH;
+    helper.dir = 1;
+    helper.moving = false;
+    confetti.length = 0;
+    SFX.pop();
+  }
+  const drove = clamp(t - GIFT.out, 0, GIFT.drive) - clamp(was - GIFT.out, 0, GIFT.drive);
+  helper.roll += drove * 90;
+  if (at(GIFT.out)) SFX.honk(helper.kind.horn);
+  if (!game.giftSaid && t >= GIFT.out + GIFT.drive * 0.8) {
+    game.giftSaid = true;
+    const g = giftPlace();
+    SFX.right();
+    spawnSparkles(g.x - 90, g.y - 90, 14);
+    spawnSparkles(g.x + 90, g.y - 90, 14);
+    Voice.say(UA.gift(helper.kind), { force: true, emotion: 'excited' });
+    if (helper.kind.clip) Letters.queue([helper.kind.clip]);
+  }
+  // The name of the vehicle is heard to the end, but the scene never waits for long.
+  if (t >= GIFT.end && (!Letters.busy || t > GIFT.end + 6)) {
+    game.state = 'playing';
+    startRound();
+    Voice.say(UA.again, { force: true, emotion: 'warm' });
+    after(1.4, nextRequest);
+  }
+}
+
+function celebrationTap(x, y) {
+  if (game.scene === 'gift') {
+    game.giftRush = 1; // a tap hurries the scene up
+    spawnSparkles(x, y, 8);
+    SFX.tap();
+    return;
+  }
+  const a = nearest(animals, animalPos, x, y, 60);
+  if (a) { a.jumpT = 0.45; SFX.animal(a.def.key); spawnHearts(x, y - 20, 2); return; }
+  if (onVehicle(x, y)) { honk(); return; }
+  spawnSparkles(x, y, 8);
+  SFX.giggle();
+}
+
+/* ============================== Input ============================== */
+
+const helperPos = () => ({ x: helper.fx * worldW, y: helper.fy * worldH });
+
+// The closest of the things whose centre is within r.
+function nearest(list, posOf, x, y, r) {
+  let best = null, bd = r;
+  list.forEach((o) => { const p = posOf(o), d = dist(x, y, p.x, p.y); if (d < bd) { bd = d; best = o; } });
+  return best;
+}
+const hitAnimal = (x, y) => nearest(animals, animalPos, x, y, 62);
+const hitAmbient = (x, y) => nearest(ambient, (a) => PX(a.def.pos), x, y, 56);
+const hitSpot = (x, y) => nearest(spots, (s) => PX(s.def.pos), x, y, 72);
+
+const onVehicle = (x, y) => { const p = helperPos(); return Math.abs(x - p.x) < 58 && Math.abs(y - p.y + 4) < 40; };
+// The vehicle often stands right beside an animal or a bed. It honks only when the
+// tap is clearly on it, so it never steals a tap meant for them.
+function vehicleTap(x, y) {
+  if (!onVehicle(x, y)) return false;
+  const v = helperPos(), d = dist(x, y, v.x, v.y);
+  const closer = (o) => { const p = PX(o.def.pos), e = dist(x, y, p.x, p.y); return e < 34 || (e < 72 && e <= d); };
+  if (animals.some(closer) || spots.some(closer) || ambient.some(closer)) return false;
+  honk();
+  return true;
+}
+
+function honk() {
+  helper.honkT = 0.4;
+  SFX.honk(helper.kind.horn);
+}
+
+function onTap(x, y) {
+  if (game.state === 'title') return;
+  if (game.state === 'celebration') {
+    celebrationTap(x, y);
+    return;
+  }
+  if (miniTask && miniTask.signs && signTap(x, y)) return;
+  if (vehicleTap(x, y)) return;
+  const an = hitAnimal(x, y);
+  if (an) { onAnimalTap(an); return; }
+  const spot = hitSpot(x, y);
+  if (spot) {
+    if (miniTask) { miniTaskFoodTap(spot); return; }
+    onFoodTap(spot);
+    return;
+  }
+  const amb = hitAmbient(x, y);
+  if (amb) {
+    SFX.animal(amb.def.key);
+    amb.bounceT = 0;
+    if (amb.def.key === 'duck') spawnRipple(x, y);
+    if (Math.random() < 0.5) Voice.say(amb.def.soundLine, { emotion: 'fun' });
+    return;
+  }
+  const sunP = PX(DECOR.sun);
+  if (dist(x, y, sunP.x, sunP.y) < 52) {
+    SFX.giggle();
+    sunSpinT = 1.2;
+    if (Math.random() < 0.4) Voice.say(UA.sunTap, { emotion: 'fun' });
+    return;
+  }
+  // Plain ground: the vehicle strolls there. No penalty, ever.
+  if (!request || request.phase === 'needFood' || request.phase === 'carrying') {
+    SFX.tap();
+    if (request) request.owed = 0;
+    moveHelperTo({ x, y });
+  }
+}
+
+window.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('#mute') || e.target.closest('#title')) return;
+  e.preventDefault();
+  onTap(e.clientX / scale, e.clientY / scale);
+}, { passive: false });
+
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Optional keyboard support: arrows/WASD drive the vehicle directly.
+const KEYMAP = {
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+};
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  const dir = KEYMAP[e.code];
+  if (dir) { helper.keys[dir] = true; helper.target = null; e.preventDefault(); }
+});
+// A key released while the window is not focused would otherwise stay "pressed".
+window.addEventListener('blur', () => { helper.keys = {}; });
+window.addEventListener('keyup', (e) => {
+  const dir = KEYMAP[e.code];
+  if (dir) helper.keys[dir] = false;
+});
+
+/* ============================== Update ============================== */
+
+// Where the current errand leads, in today's screen layout (null when strolling).
+function errandPos() {
+  if (!request) return null;
+  if (request.phase === 'goingToFood') return PX(spotByFood(request.food.key).def.pos);
+  if (request.phase === 'goingToAnimal') return PX(request.animal.def.pos);
+  return null;
+}
+
+function updateHelper(dt) {
+  const hp = helperPos();
+  let vx = 0, vy = 0;
+  const k = helper.keys;
+  if (k.up || k.down || k.left || k.right) {
+    vx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    vy = (k.down ? 1 : 0) - (k.up ? 1 : 0);
+    const m = Math.hypot(vx, vy) || 1;
+    vx = (vx / m) * helper.speed;
+    vy = (vy / m) * helper.speed;
+  } else {
+    // The errand itself is the route: rotating the phone or nudging the arrows
+    // must never leave the vehicle standing with nowhere to go.
+    const goal = errandPos();
+    if (goal) moveHelperTo(goal);
+  }
+  if (!(vx || vy) && helper.target) {
+    const tx = clamp(helper.target.fx * worldW, 58, worldW - 58), ty = clamp(helper.target.fy * worldH, 70, worldH - 36);
+    const d = dist(hp.x, hp.y, tx, ty);
+    if (d < 5) {
+      helper.target = null;
+    } else {
+      const step = Math.min(helper.speed * dt, d);
+      vx = ((tx - hp.x) / d) * (step / dt);
+      vy = ((ty - hp.y) / d) * (step / dt);
+    }
+  }
+  helper.moving = !!(vx || vy);
+  if (helper.moving) {
+    const nx = clamp(hp.x + vx * dt, 58, worldW - 58);
+    const ny = clamp(hp.y + vy * dt, 70, worldH - 36);
+    helper.fx = nx / worldW;
+    helper.fy = ny / worldH;
+    helper.roll += Math.hypot(vx, vy) * dt;
+    helper.bobT += dt;
+    if (Math.abs(vx) > 10) helper.dir = vx > 0 ? 1 : -1;
+  }
+
+  // Proximity triggers: however the vehicle got here (tap, stroll, keyboard),
+  // being next to the right thing just works. Maximum forgiveness.
+  if (request) {
+    if (request.phase === 'needFood' || request.phase === 'goingToFood') {
+      request.pickT = Math.max(0, request.pickT - dt);
+      if (!nearFood()) {
+        request.stay = false;
+        if (request.phase === 'needFood' && request.owed > 0) setPhase('goingToFood');
+      } else if (request.pickT <= 0 && (request.owed > 0 || !request.stay)) {
+        // The first piece comes by itself, every next one waits for a tap.
+        pickupFood();
+      }
+    } else if (request.phase === 'carrying' || request.phase === 'goingToAnimal') {
+      if (near(helperPos(), PX(request.animal.def.pos), 92, 80)) startFeeding();
+    }
+  }
+}
+
+function updateHints(dt) {
+  if (!request) return;
+  const ph = request.phase;
+  if (ph !== 'needFood' && ph !== 'carrying') return;
+  request.phaseT += dt;
+  if (request.nextVoiceAt === undefined) request.nextVoiceAt = 8;
+  const timeLevel = request.phaseT > 24 ? 3 : request.phaseT > 15 ? 2 : request.phaseT > 8 ? 1 : 0;
+  request.hintLevel = Math.max(request.hintLevel, timeLevel);
+  if (request.phaseT >= request.nextVoiceAt) {
+    request.nextVoiceAt += 9;
+    const line = ph === 'needFood' ? UA.idleFood(request.food) : UA.idleAnimal(request.animal.def);
+    Voice.say(line, { emotion: 'calm' });
+  }
+}
+
+function updateMiniTask(dt) {
+  if (!miniTask) return;
+  miniTask.t += dt;
+  if (miniTask.signs) {
+    miniTask.signs.forEach((s) => { s.wobT = Math.max(0, s.wobT - dt); });
+    if (miniTask.t > 9 && !miniTask.prompted) { miniTask.prompted = true; askSign(); }
+  } else if (miniTask.t > 9 && !miniTask.prompted) {
+    miniTask.prompted = true;
+    const line = miniTask.type === 'sound' ? UA.soundQ(miniTask.animal.def.soundText)
+      : miniTask.type === 'findColor' ? miniTask.food.colorFind : UA.findFood(miniTask.food);
+    if (miniTask.type === 'sound') SFX.animal(miniTask.animal.def.key);
+    Voice.say(line, { emotion: 'calm' });
+  }
+  if (miniTask.t > 18) revealMiniTask();
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    if (p.type === 'spark') p.vy += 220 * dt;
+    if (p.x !== undefined && p.vx !== undefined) { p.x += p.vx * dt; p.y += p.vy * dt; }
+    if (p.type === 'ripple') p.r += 50 * dt;
+  }
+  for (let i = confetti.length - 1; i >= 0; i--) {
+    const c = confetti[i];
+    c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.vr * dt;
+    if (c.y > worldH + 40) confetti.splice(i, 1);
+  }
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i];
+    f.age += dt; f.y -= 36 * dt;
+    if (f.age > f.maxAge) floats.splice(i, 1);
+  }
+}
+
+function updateAmbience(dt) {
+  animals.forEach((a) => {
+    a.bounceT += dt;
+    a.fedT = Math.max(0, a.fedT - dt);
+    a.jumpT = Math.max(0, a.jumpT - dt);
+  });
+  ambient.forEach((a) => { a.bounceT += dt; });
+  spots.forEach((s) => { s.bobT += dt; s.popT = Math.max(0, s.popT - dt); });
+  butterflies.forEach((b) => {
+    b.t += dt;
+    b.a += Math.sin(b.t * 0.7) * 0.8 * dt;
+    b.fx += Math.cos(b.a) * 0.022 * dt;
+    b.fy += Math.sin(b.a) * 0.015 * dt;
+    if (b.fx < 0.05 || b.fx > 0.95) { b.a = Math.PI - b.a; b.fx = clamp(b.fx, 0.05, 0.95); }
+    if (b.fy < 0.06 || b.fy > 0.88) { b.a = -b.a; b.fy = clamp(b.fy, 0.06, 0.88); }
+  });
+  clouds.forEach((c) => {
+    c.fx += c.v * dt;
+    if (c.fx > 1.15) c.fx = -0.15;
+  });
+  sunSpinT = Math.max(0, sunSpinT - dt);
+  helper.honkT = Math.max(0, helper.honkT - dt);
+  hops = hops.filter((h) => (h.t += dt) < 0.35);
+  game.hudPop = Math.max(0, (game.hudPop || 0) - dt);
+}
+
+function update(dt) {
+  game.time += dt;
+
+  // Run due scheduled callbacks (copy first: callbacks may reschedule/clear).
+  if (pending.length) {
+    const due = pending.filter((p) => p.at <= game.time);
+    if (due.length) {
+      pending = pending.filter((p) => p.at > game.time);
+      due.forEach((d) => d.fn());
+    }
+  }
+
+  updateAmbience(dt);
+  updateParticles(dt);
+
+  if (game.state === 'celebration') {
+    if (game.scene === 'gift') {
+      updateGift(dt * (game.giftRush ? 2.5 : 1));
+      return;
+    }
+    if (Math.random() < dt * 1.6) {
+      const p = animalPos(pick(animals));
+      spawnHearts(p.x, p.y - 30, 2);
+    }
+    updateParade(dt);
+    return;
+  }
+
+  updateHelper(dt);
+  updateHints(dt);
+  updateMiniTask(dt);
+
+  if (feedAnim) {
+    feedAnim.t += dt;
+    if (feedAnim.t >= FEED_FLY + FEED_GAP * (feedAnim.n - 1)) finishFeeding();
+  }
+
+  // Watchdog: the game must never silently stall between phases.
+  if (!request && !miniTask && !feedAnim && pending.length === 0) {
+    after(1.0, nextRequest);
+  }
+}
+
+/* ============================== Drawing helpers ============================== */
+
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function heartPath(x, y, s) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + s);
+  ctx.bezierCurveTo(x + s, y + s * 0.4, x + s * 0.95, y - s * 0.6, x, y - s * 0.15);
+  ctx.bezierCurveTo(x - s * 0.95, y - s * 0.6, x - s, y + s * 0.4, x, y + s);
+  ctx.closePath();
+}
+
+function starPath(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+    if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.closePath();
+}
+
+// Emoji glyph rasterization is slow on low-end phones — render each
+// (char, size) pair once to an offscreen canvas and blit it afterwards.
+const emojiCache = new Map();
+function emojiSprite(ch, size) {
+  const key = ch + '|' + size;
+  let spr = emojiCache.get(key);
+  if (!spr) {
+    spr = document.createElement('canvas');
+    const box = Math.ceil(size * 1.7); // emoji can overflow the em box
+    spr.width = spr.height = box * 2;  // 2x supersampling for DPR screens
+    const c = spr.getContext('2d');
+    c.scale(2, 2);
+    c.font = size + 'px system-ui';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#000';
+    c.fillText(ch, box / 2, box / 2);
+    emojiCache.set(key, spr);
+  }
+  return spr;
+}
+
+function drawEmoji(ch, x, y, size, rot = 0, scl = 1) {
+  const spr = emojiSprite(ch, size);
+  const box = spr.width / 2;
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot) ctx.rotate(rot);
+  if (scl !== 1) ctx.scale(scl, scl);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(spr, -box / 2, -box / 2, box, box);
+  ctx.restore();
+}
+
+function drawOutlinedText(text, x, y, size, fill = '#ff8c1a', stroke = '#fff') {
+  ctx.font = '900 ' + size + 'px ui-rounded, system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = size * 0.18;
+  ctx.strokeStyle = stroke;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+
+function drawGlow(x, y, r, strength) {
+  const pulse = 1 + Math.sin(game.time * 4) * 0.12;
+  const rad = r * pulse;
+  const g = ctx.createRadialGradient(x, y, rad * 0.2, x, y, rad);
+  g.addColorStop(0, `rgba(255, 215, 64, ${0.45 * strength})`);
+  g.addColorStop(1, 'rgba(255, 215, 64, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, rad, 0, TAU);
+  ctx.fill();
+}
+
+function drawShadow(x, y, rx) {
+  ctx.fillStyle = 'rgba(40, 80, 30, 0.18)';
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, rx * 0.32, 0, 0, TAU);
+  ctx.fill();
+}
+
+/* ============================== Scene drawing ============================== */
+
+function drawBackground() {
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, worldW, worldH);
+
+  ctx.fillStyle = 'rgba(60, 140, 50, 0.35)';
+  for (const t of tufts) {
+    const x = t.fx * worldW, y = t.fy * worldH;
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, TAU);
+    ctx.arc(x + 5, y + 2, 2.4, 0, TAU);
+    ctx.fill();
+  }
+
+  // Sandy yard in the middle where the vehicle lives.
+  const home = PX(DECOR.helperHome);
+  ctx.fillStyle = 'rgba(222, 184, 120, 0.5)';
+  ctx.beginPath();
+  ctx.ellipse(home.x, home.y + 8, 105, 52, 0, 0, TAU);
+  ctx.fill();
+
+  // Fence along the very top.
+  ctx.strokeStyle = '#b07a4a';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(0, 16); ctx.lineTo(worldW, 16);
+  ctx.moveTo(0, 28); ctx.lineTo(worldW, 28);
+  ctx.stroke();
+  ctx.fillStyle = '#9a6536';
+  for (let x = 14; x < worldW; x += 64) ctx.fillRect(x, 8, 8, 28);
+}
+
+function drawPond() {
+  const p = PX(DECOR.pond);
+  ctx.fillStyle = '#59b8e8';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, 86, 44, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#7fd0f5';
+  ctx.beginPath();
+  ctx.ellipse(p.x - 8, p.y - 5, 60, 27, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 2; i++) {
+    const wx = p.x - 30 + i * 44, wy = p.y + 6 + Math.sin(game.time * 2 + i) * 2;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 12, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  }
+}
+
+function drawSun() {
+  const p = PX(DECOR.sun);
+  const rot = game.time * 0.15 + sunSpinT * sunSpinT * 4;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.strokeStyle = '#ffd000';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const a = rot + (i / 12) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 38, Math.sin(a) * 38);
+    ctx.lineTo(Math.cos(a) * 50, Math.sin(a) * 50);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ffd92e';
+  ctx.beginPath(); ctx.arc(0, 0, 34, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#7a4f01';
+  ctx.beginPath(); ctx.arc(-11, -5, 3.6, 0, TAU); ctx.arc(11, -5, 3.6, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#7a4f01';
+  ctx.lineWidth = 3.4;
+  ctx.beginPath(); ctx.arc(0, 3, 13, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+  ctx.restore();
+}
+
+function drawClouds() {
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  for (const c of clouds) {
+    const x = c.fx * worldW, y = c.fy * worldH, s = c.s;
+    ctx.beginPath();
+    ctx.arc(x, y, 20 * s, 0, TAU);
+    ctx.arc(x + 22 * s, y + 4 * s, 16 * s, 0, TAU);
+    ctx.arc(x - 22 * s, y + 5 * s, 15 * s, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawBuilding(kind) {
+  const p = PX(DECOR[kind]);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (kind === 'barn') {
+    drawShadow(0, 44, 60);
+    ctx.fillStyle = '#d64545';
+    rr(-52, -28, 104, 70, 8); ctx.fill();
+    ctx.fillStyle = '#a83232';
+    ctx.beginPath();
+    ctx.moveTo(-60, -24); ctx.lineTo(0, -62); ctx.lineTo(60, -24);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff';
+    rr(-16, 2, 32, 40, 5); ctx.fill();
+    ctx.strokeStyle = '#d64545'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-14, 4); ctx.lineTo(14, 40); ctx.moveTo(14, 4); ctx.lineTo(-14, 40);
+    ctx.stroke();
+  } else {
+    drawShadow(0, 34, 44);
+    ctx.fillStyle = '#e08a2e';
+    rr(-38, -18, 76, 50, 7); ctx.fill();
+    ctx.fillStyle = '#a3552b';
+    ctx.beginPath();
+    ctx.moveTo(-46, -14); ctx.lineTo(0, -44); ctx.lineTo(46, -14);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#5e3413';
+    ctx.beginPath(); ctx.arc(0, 16, 13, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-13, 16, 26, 16);
+  }
+  ctx.restore();
+}
+
+function drawSunflowers() {
+  const p = PX(DECOR.sunflowers);
+  for (let i = 0; i < 3; i++) {
+    const x = p.x + (i - 1) * 34, sway = Math.sin(game.time * 1.4 + i) * 3;
+    const y = p.y + (i % 2) * 8;
+    ctx.strokeStyle = '#3f8f2f';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 46);
+    ctx.quadraticCurveTo(x + sway, y + 24, x + sway, y + 6);
+    ctx.stroke();
+    drawEmoji('🌻', x + sway, y, 34);
+  }
+}
+
+function drawFlowers() {
+  for (const f of flowers) {
+    const x = f.fx * worldW, y = f.fy * worldH;
+    ctx.fillStyle = f.c;
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * 4, y + Math.sin(a) * 4, 3.2, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff3b0';
+    ctx.beginPath(); ctx.arc(x, y, 2.6, 0, TAU); ctx.fill();
+  }
+}
+
+function drawButterflies() {
+  for (const b of butterflies) {
+    const x = b.fx * worldW, y = b.fy * worldH;
+    const flap = Math.abs(Math.sin(b.t * 10)) * 0.7 + 0.3;
+    ctx.fillStyle = '#c77dff';
+    ctx.beginPath();
+    ctx.ellipse(x - 5 * flap, y, 6 * flap, 8, -0.4, 0, TAU);
+    ctx.ellipse(x + 5 * flap, y, 6 * flap, 8, 0.4, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#5a189a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+  }
+}
+
+// Is this spot the one the child should find right now?
+function spotHint(spot) {
+  if (miniTask && miniTask.food && miniTask.food.key === spot.def.food) {
+    return miniTask.t > 9 ? 2 : 0;
+  }
+  if (request && request.phase === 'needFood' && request.food.key === spot.def.food) {
+    return request.hintLevel;
+  }
+  return 0;
+}
+
+function drawSpot(spot) {
+  const p = PX(spot.def.pos);
+  const hint = spotHint(spot);
+  if (hint >= 1) drawGlow(p.x, p.y, hint >= 3 ? 120 : 85, hint >= 3 ? 1 : 0.7);
+  const pop = 1 + spot.popT * 0.8;
+  const bob = Math.sin(spot.bobT * 1.8) * 2;
+  const st = spot.def.style;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (st === 'bed') {
+    ctx.fillStyle = '#8a5a2b';
+    rr(-58, -26, 116, 56, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 4;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath(); ctx.moveTo(-48, i * 14 + 2); ctx.lineTo(48, i * 14 + 2); ctx.stroke();
+    }
+    for (let i = -1; i <= 1; i++) drawEmoji(spot.food.emoji, i * 34, bob - 2, 32, 0, pop);
+  } else if (st === 'patch') {
+    ctx.fillStyle = 'rgba(76, 150, 60, 0.55)';
+    ctx.beginPath(); ctx.ellipse(0, 4, 62, 34, 0, 0, TAU); ctx.fill();
+    drawEmoji(spot.food.emoji, -20, bob, 40, 0, pop);
+    drawEmoji(spot.food.emoji, 22, bob + 6, 32, 0, pop);
+  } else if (st === 'stack') {
+    ctx.fillStyle = '#e3b341';
+    ctx.beginPath(); ctx.arc(0, 8, 38, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#d4a02f';
+    ctx.beginPath(); ctx.arc(-18, 12, 20, Math.PI, 0); ctx.fill();
+    drawEmoji(spot.food.emoji, 0, bob - 18, 36, 0, pop);
+  } else if (st === 'tree') {
+    ctx.fillStyle = '#7a4f24';
+    rr(-8, 8, 16, 44, 6); ctx.fill();
+    ctx.fillStyle = '#4f9d3c';
+    ctx.beginPath();
+    ctx.arc(-22, -10, 26, 0, TAU);
+    ctx.arc(22, -10, 26, 0, TAU);
+    ctx.arc(0, -30, 30, 0, TAU);
+    ctx.fill();
+    drawEmoji(spot.food.emoji, -18, -20 + bob, 24, 0, pop);
+    drawEmoji(spot.food.emoji, 16, -4 + bob, 24, 0, pop);
+    drawEmoji(spot.food.emoji, 8, -36 + bob, 24, 0, pop);
+  }
+  ctx.restore();
+}
+
+function animalDrawY(a, p) {
+  const dancing = game.state === 'celebration';
+  const idle = Math.abs(Math.sin(a.bounceT * (dancing ? 6 : 2.2))) * (dancing ? 16 : 4);
+  const jump = a.jumpT > 0 ? Math.sin((1 - a.jumpT / 0.45) * Math.PI) * 24 : 0;
+  return p.y - idle - jump;
+}
+
+function drawAnimal(a) {
+  const p = animalPos(a);
+  const isTarget = request && request.animal === a;
+  const carryPhase = isTarget && (request.phase === 'carrying' || request.phase === 'goingToAnimal');
+  const soundTarget = miniTask && miniTask.type === 'sound' && miniTask.animal === a;
+  if (carryPhase && request.hintLevel >= 1) drawGlow(p.x, p.y, request.hintLevel >= 3 ? 115 : 85, 0.8);
+  if (soundTarget && miniTask.t > 9) drawGlow(p.x, p.y, 95, 0.8);
+  drawShadow(p.x, p.y + 28, 34);
+  const y = animalDrawY(a, p);
+  const chew = a.fedT > 0 ? Math.sin(a.fedT * 18) * 0.07 : 0;
+  const place = paradeOn() ? game.fedList.indexOf(a) : -1;
+  const counted = place >= 0 && place < game.celebCount;
+  const scl = a.fedT > 0 ? 1.08 : counted ? 1.08 + a.jumpT * 0.5 : 1;
+  drawEmoji(a.def.emoji, p.x, y, 60, chew, scl);
+  if (counted) drawOutlinedText(String(place + 1), p.x, y - 54 - a.jumpT * 24, 40 + a.jumpT * 50);
+}
+
+function drawThoughtBubble(a) {
+  const p = PX(a.def.pos), n = request.need;
+  const pulse = 1 + Math.sin(game.time * 4) * 0.07;
+  const h = 34 * pulse, w = h + (n - 1) * 20; // a circle for one piece, a wide bubble for more
+  const bx = clamp(p.x, w + 6, worldW - w - 6), by = p.y - 92;
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.strokeStyle = '#ffb703';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.arc(p.x - 14, p.y - 46, 5, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(p.x - 8, p.y - 60, 8, 0, TAU); ctx.fill(); ctx.stroke();
+  rr(bx - w, by - h, w * 2, h * 2, h - 0.01); ctx.fill(); ctx.stroke();
+  for (let i = 0; i < n; i++) {
+    const x = bx + (i - (n - 1) / 2) * 40;
+    drawEmoji(request.food.emoji, x, by, 36, 0, pulse);
+    if (n > 1 && i < request.got) drawTick(x + 11, by + 13);
+  }
+}
+
+// This piece is already on board.
+function drawTick(x, y) {
+  ctx.fillStyle = '#2f9e44';
+  ctx.beginPath(); ctx.arc(x, y, 10, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x - 1, y + 4); ctx.lineTo(x + 5, y - 4); ctx.stroke();
+}
+
+function drawAmbient(a) {
+  const p = PX(a.def.pos);
+  const bob = Math.sin(a.bounceT * 2) * 3;
+  if (a.def.key === 'duck') {
+    drawEmoji(a.def.emoji, p.x, p.y + bob, 44);
+  } else {
+    drawShadow(p.x, p.y + 26, 30);
+    drawEmoji(a.def.emoji, p.x, p.y + bob, 54);
+  }
+}
+
+const TRAILER = 84; // how much a trailer adds behind the vehicle, in drawing units
+
+const cargoAt = (v) => (v.trailer ? [v.left - 46, -56] : v.cargo);
+
+// The food lies side by side, the third piece on top.
+function drawCargo(x, y, food, n) {
+  if (n === 3) drawEmoji(food.emoji, x, y - 30, 50);
+  if (n < 2) { drawEmoji(food.emoji, x, y, 56); return; }
+  drawEmoji(food.emoji, x - 20, y, 50);
+  drawEmoji(food.emoji, x + 20, y, 50);
+}
+
+// Draws a vehicle with its wheels on y = 0, centred on x = 0, looking right unless flipped.
+function drawVehicle(v, roll, food, n, flipped) {
+  const art = window.VehicleArt;
+  ctx.save();
+  if (flipped) ctx.scale(-1, 1);
+  ctx.scale(v.s, v.s);
+  ctx.translate(-(v.left - (v.trailer ? TRAILER : 0) + v.right) / 2, 0);
+  if (v.rack) {
+    const [x1, x2, y] = v.rack;
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y - 8); ctx.lineTo(x2, y - 8);
+    for (const x of [x1, (x1 + x2) / 2, x2]) { ctx.moveTo(x, y - (x === (x1 + x2) / 2 ? 8 : 18)); ctx.lineTo(x, y + 2); }
+    ctx.stroke();
+  }
+  const [cx, cy] = cargoAt(v);
+  if (food && n > 0) drawCargo(cx, cy, food, n);
+  if (v.trailer) {
+    const x = v.left - TRAILER;
+    ctx.strokeStyle = '#4a4e69'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x + 70, -20); ctx.lineTo(v.left + 14, -20); ctx.stroke();
+    ctx.fillStyle = '#c08038';
+    rr(x, -46, 76, 30, 7); ctx.fill();
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 4, -31); ctx.lineTo(x + 72, -31); ctx.stroke();
+    if (art) art.wheel(ctx, x + 38, -13, 14, roll / v.s);
+  }
+  if (art) art.draw(v.key, ctx, game.time, roll / v.s, flipped);
+  ctx.restore();
+}
+
+function drawHelper() {
+  if (game.state === 'celebration' && game.scene === 'gift' && game.giftT >= GIFT.cover) return; // it is in the gift scene
+  const p = helperPos(), v = helper.kind;
+  const bob = helper.moving ? Math.abs(Math.sin(helper.bobT * 14)) * 1.6 : 0;
+  const hop = helper.honkT > 0 ? Math.sin((1 - helper.honkT / 0.4) * Math.PI) * 9 : 0;
+  drawShadow(p.x, p.y + 25, 54);
+  ctx.save();
+  ctx.translate(p.x, p.y + 26 - bob - hop);
+  drawVehicle(v, helper.roll, FOODS[helper.carrying], helper.load - hops.length, helper.dir < 0);
+  ctx.restore();
+}
+
+// Pieces of food jumping from the bed into the vehicle.
+function drawHops() {
+  for (const h of hops) {
+    const p = helperPos(), k = h.t / 0.35;
+    drawEmoji(h.food.emoji, lerp(h.x * worldW, p.x, k), lerp(h.y * worldH, p.y - 24, k) - Math.sin(k * Math.PI) * 50, 34);
+  }
+}
+
+// Where the gift stands when it has driven out, and how big it is.
+function giftPlace() {
+  const land = !isPortrait();
+  return { x: worldW / 2, y: worldH / 2 + (land ? 125 : 190), k: 3 };
+}
+
+function drawGift() {
+  const t = game.giftT, cx = worldW / 2, g = giftPlace();
+  const leave = clamp((t - GIFT.shown) / (GIFT.end - GIFT.shown), 0, 1);
+  const alpha = Math.min(clamp(t / (GIFT.cover * 0.85), 0, 1), 1 - leave);
+  const base = g.y - 60; // the ground line of the barn
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#8ed8ff';
+  ctx.fillRect(0, 0, worldW, worldH);
+  ctx.fillStyle = 'rgba(255, 243, 176, 0.6)';
+  for (let i = 0; i < 12; i++) {
+    const a = game.time * 0.25 + (i / 12) * TAU, R = worldW + worldH;
+    ctx.beginPath();
+    ctx.moveTo(cx, base - 120);
+    ctx.lineTo(cx + Math.cos(a) * R, base - 120 + Math.sin(a) * R);
+    ctx.lineTo(cx + Math.cos(a + 0.26) * R, base - 120 + Math.sin(a + 0.26) * R);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#7ccc55';
+  ctx.fillRect(0, base - 24, worldW, worldH);
+  ctx.fillStyle = '#debe88'; // the yard in front of the doors
+  ctx.beginPath(); ctx.ellipse(cx, g.y, 250, 62, 0, 0, TAU); ctx.fill();
+
+  // Barn
+  ctx.fillStyle = '#d64545';
+  rr(cx - 175, base - 200, 350, 200, 8); ctx.fill();
+  ctx.fillStyle = '#a83232';
+  ctx.beginPath(); ctx.moveTo(cx - 205, base - 190); ctx.lineTo(cx, base - 310); ctx.lineTo(cx + 205, base - 190); ctx.fill();
+  ctx.fillStyle = '#ffd000';
+  starPath(cx, base - 236, 26); ctx.fill();
+  const dw = 112, dh = 160, open = smooth((t - GIFT.open) / (GIFT.out - GIFT.open));
+  ctx.fillStyle = '#4a2511';
+  ctx.fillRect(cx - dw, base - dh, dw * 2, dh);
+
+  const drive = smooth((t - GIFT.out) / GIFT.drive);
+  const small = (g.k * 0.42), k = lerp(small, g.k, drive);
+  const vx = lerp(cx - 20, g.x, drive), vy = lerp(base - 6, g.y + 20, drive);
+  const v = helper.kind;
+  const vehicle = () => {
+    const h = helperPos(), l = smooth(leave);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.translate(lerp(vx, h.x, l), lerp(vy, h.y + 26, l));
+    const s = lerp(k, 1, l);
+    ctx.scale(s, s);
+    if (drive > 0) drawShadow(0, 0, 54);
+    drawVehicle(v, helper.roll, null, 0, false);
+    ctx.restore();
+  };
+  if (open > 0 && drive < 0.12) vehicle();
+
+  // Doors swing open to the sides.
+  const w = dw * (1 - open * 0.78);
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? cx - dw : cx + dw - w;
+    ctx.fillStyle = '#f3e3c8';
+    ctx.fillRect(x, base - dh, w, dh);
+    ctx.strokeStyle = '#a83232'; ctx.lineWidth = 6;
+    ctx.strokeRect(x + 3, base - dh + 3, Math.max(1, w - 6), dh - 6);
+    ctx.beginPath(); ctx.moveTo(x + 3, base - dh + 3); ctx.lineTo(x + w - 3, base - 3);
+    ctx.moveTo(x + w - 3, base - dh + 3); ctx.lineTo(x + 3, base - 3); ctx.stroke();
+  }
+  ctx.restore();
+  if (open > 0 && drive >= 0.12) vehicle();
+}
+
+function drawPathHint() {
+  if (!request || request.hintLevel < 2) return;
+  const ph = request.phase;
+  if (ph !== 'needFood' && ph !== 'carrying') return;
+  const from = helperPos();
+  const to = ph === 'needFood' ? PX(spotByFood(request.food.key).def.pos) : PX(request.animal.def.pos);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([4, 20]);
+  ctx.lineDashOffset = -game.time * 70;
+  ctx.beginPath();
+  ctx.moveTo(from.x, from.y);
+  ctx.quadraticCurveTo((from.x + to.x) / 2, Math.min(from.y, to.y) - 40, to.x, to.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawFeedAnim() {
+  if (!feedAnim) return;
+  const from = helperPos(), to = PX(feedAnim.animal.def.pos);
+  for (let i = 0; i < feedAnim.n; i++) {
+    const t = (feedAnim.t - i * FEED_GAP) / FEED_FLY;
+    if (t >= 1) continue;
+    const k = Math.max(0, t);
+    drawEmoji(feedAnim.food.emoji, lerp(from.x + (t < 0 ? i * 14 : 0), to.x, k),
+      lerp(from.y - 24, to.y, k) - Math.sin(k * Math.PI) * 55, 36);
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const k = p.life / p.maxLife;
+    ctx.globalAlpha = k;
+    if (p.type === 'heart') {
+      ctx.fillStyle = p.color;
+      heartPath(p.x, p.y, p.r);
+      ctx.fill();
+    } else if (p.type === 'spark') {
+      ctx.fillStyle = p.color;
+      starPath(p.x, p.y, p.r);
+      ctx.fill();
+    } else if (p.type === 'ripple') {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  for (const c of confetti) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.rot);
+    ctx.fillStyle = c.color;
+    ctx.fillRect(-c.s / 2, -c.s / 2, c.s, c.s * 0.6);
+    ctx.restore();
+  }
+}
+
+function drawFloats() {
+  for (const f of floats) {
+    const fadeIn = Math.min(1, f.age / 0.3);
+    const k = 1 + (1 - f.age / f.maxAge) * 0.3;
+    ctx.globalAlpha = fadeIn * (f.age > f.maxAge - 0.3 ? (f.maxAge - f.age) / 0.3 : 1);
+    drawOutlinedText(f.text, f.x, f.y, f.size * k);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawHUD() {
+  const cx = worldW / 2, y = 46, gap = 52, fed = game.state === 'celebration' ? game.celebCount : game.fed;
+  for (let i = 0; i < GOAL_FED; i++) {
+    const x = cx + (i - (GOAL_FED - 1) / 2) * gap;
+    const filled = i < fed;
+    const popping = filled && i === fed - 1 && game.hudPop > 0;
+    const s = 16 * (popping ? 1 + game.hudPop * 0.9 : 1);
+    if (filled) {
+      ctx.fillStyle = '#ff5d8f';
+      heartPath(x, y, s);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      heartPath(x, y, s * 0.9);
+      ctx.fill();
+    }
+  }
+}
+
+/* ============================== Render ============================== */
+
+function render() {
+  ctx.clearRect(0, 0, worldW, worldH);
+  drawBackground();
+  drawPond();
+  drawClouds();
+  drawSun();
+  drawSunflowers();
+  drawFlowers();
+  drawBuilding('coop');
+  drawBuilding('barn');
+  for (const s of spots) drawSpot(s);
+  drawPathHint();
+
+  // Painter's order: things lower on screen draw on top.
+  const drawList = [
+    ...animals.map((a) => ({ y: animalPos(a).y, fn: () => drawAnimal(a) })),
+    ...ambient.map((a) => ({ y: PX(a.def.pos).y, fn: () => drawAmbient(a) })),
+    { y: helperPos().y, fn: drawHelper },
+  ].sort((a, b) => a.y - b.y);
+  for (const d of drawList) d.fn();
+
+  if (request && request.phase !== 'feeding') drawThoughtBubble(request.animal);
+  drawFeedAnim();
+  drawHops();
+  drawButterflies();
+  const gift = game.state === 'celebration' && game.scene === 'gift';
+  if (gift) drawGift();
+  drawParticles();
+  drawFloats();
+
+  if (miniTask && miniTask.signs) drawSigns();
+  else if (game.state !== 'title' && !gift) drawHUD();
+}
+
+/* ============================== Main loop & boot ============================== */
+
+let lastT = performance.now();
+function frame(now) {
+  const dt = Math.min((now - lastT) / 1000, 0.05);
+  lastT = now;
+  // Late layout / rotation / monitor-DPI safety: keep the canvas matched.
+  if (window.innerWidth && canvas.style.width !== window.innerWidth + 'px') resize();
+  else if (window.innerHeight && canvas.style.height !== window.innerHeight + 'px') resize();
+  else if (Math.min(window.devicePixelRatio || 1, 2) !== lastDpr) resize();
+  if (game.state !== 'title') update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+const titleEl = document.getElementById('title');
+const playBtn = document.getElementById('play');
+const muteBtn = document.getElementById('mute');
+
+function startPlay() {
+  initAudio();
+  wakeAudio();
+  Music.start();
+  titleEl.style.display = 'none';
+  game.state = 'playing';
+  startRound();
+  Voice.say(pick(UA.greetings), { force: true, emotion: 'warm' });
+  after(1.8, nextRequest);
+}
+
+playBtn.addEventListener('click', startPlay);
+
+function updateMuteBtn() { muteBtn.textContent = muted ? '🔇' : '🔊'; }
+muteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  try { localStorage.setItem('rf_muted', muted ? '1' : '0'); } catch (e) { /* private mode */ }
+  if (masterGain) masterGain.gain.value = muted ? 0 : 0.9;
+  if (muted) Voice.stop();
+  // Unmute is a user gesture — safe place to revive a suspended context
+  // (e.g. after the app was backgrounded while muted).
+  else wakeAudio();
+  updateMuteBtn();
+});
+updateMuteBtn();
+
+// Offline play. A new version takes over at once only while the title is shown;
+// in the middle of a game it waits for the next visit.
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  const had = !!navigator.serviceWorker.controller;
+  let waiting = false;
+  function refresh() {
+    if (!waiting || game.state !== 'title' || (window.Stats && Stats.isOpen())) return;
+    waiting = false;
+    location.reload();
+  }
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;
+    waiting = true;
+    refresh();
+  });
+  if (window.Stats) Stats.onClose = refresh;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { /* works without it */ });
+  });
+}
+
+/* ============================== Debug/test API (harmless in production) ============================== */
+
+const RF_ERRORS = [];
+window.addEventListener('error', (e) => { RF_ERRORS.push(String(e.message)); });
+
+window.RF = {
+  get state() {
+    return {
+      state: game.state, fed: game.fed, round: game.round,
+      request: request ? { animal: request.animal.def.key, food: request.food.key, phase: request.phase,
+        need: request.need, got: request.got } : null,
+      scene: game.state === 'celebration' ? game.scene : null,
+      vehicle: helper.kind.key, unlocked: Garage.n,
+      carrying: helper.carrying,
+      miniTask: miniTask
+        ? { type: miniTask.type, target: miniTask.ch || (miniTask.animal ? miniTask.animal.def.key : miniTask.food.key) }
+        : null,
+      muted,
+      errors: RF_ERRORS.slice(),
+      spoken: Voice.log.slice(-10),
+    };
+  },
+  play() { if (game.state === 'title') startPlay(); },
+  tapFrac(fx, fy) { onTap(fx * worldW, fy * worldH); },
+  tapEntity(key) {
+    const an = animals.find((a) => a.def.key === key) || ambient.find((a) => a.def.key === key);
+    if (an) { onTap(PX(an.def.pos).x, PX(an.def.pos).y); return true; }
+    const sp = spotByFood(key);
+    if (sp) { onTap(PX(sp.def.pos).x, PX(sp.def.pos).y); return true; }
+    return false;
+  },
+  step(ms) {
+    const n = Math.max(1, Math.round(ms / 16.7));
+    for (let i = 0; i < n; i++) update(0.0167);
+    render();
+  },
+};
+
+</script>
+<script src="letters-voice.js" async></script>
+</body>
+</html>
