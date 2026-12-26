@@ -1,5 +1,5 @@
 // Bump the version with every release: it is what makes phones fetch the new files.
-const CACHE = 'rf-v22';
+const CACHE = 'rf-v23';
 const FILES = [
   './', './index.html', './manifest.json', './icon.svg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
