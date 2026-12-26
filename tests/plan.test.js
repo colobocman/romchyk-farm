@@ -9,6 +9,7 @@ const win = {}; new Function('window', read('letters-voice.js'))(win);
 const html = ['index.html', 'errands.js', 'road.js'].map(read).join('\n'), keys = new Set();
 
 const goods = [...Plan.FOODS, 'flower', 'tool', 'parcel', 'milk', 'egg', 'wool', 'mail'];
+const noTwin = (word, signs) => !(word.includes('І') && signs.includes('И')) && !(word.includes('И') && signs.includes('І')); // КІТ і КИТ
 const total = (items) => items.reduce((a, i) => a + i.n, 0);
 let big = 0, numbers = 0; // скільки чисел понад десять показує гра
 const num = (list) => list.forEach((x) => { numbers++; if (+x > 10) big++; });
@@ -48,7 +49,7 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
       if (s.kind === 'taxi') s.stops.forEach((x) => check(w + ': пасажир ' + x.want, x.word[0] === x.want && x.items[0].food === 'who:' + x.word[1] && Plan.words(diff).includes(x.word)));
       if (s.kind === 'name') check(w + ': є господар', s.houses.every((h) => h.who) && (diff > 1 || signs.every((x) => ['МАМА', 'ТАТО', 'БАБА', 'РОМЧИК'].includes(x))));
     } else if (s.type === 'hide') {
-      if (s.word) check(w + ': перша літера', s.word[0][0] === s.v && s.flags.every((f) => f.n === s.v || !s.word[0].includes(f.n)));
+      if (s.word) check(w + ': перша літера', s.word[0][0] === s.v && s.flags.every((f) => f.n === s.v || !s.word[0].includes(f.n)) && noTwin(s.word[0], s.flags.map((f) => f.n)));
       else example(w, s.text, s.v, diff);
       check(w + ': прапорці', s.flags.length === 4 && s.flags.filter((f) => f.n === s.v).length === 1 && new Set(s.flags.map((f) => f.food)).size === 4 && new Set(s.flags.map((f) => f.n)).size === 4);
     } else if (s.type === 'water') s.pots.forEach((p) => { num([p.n]); check(w + ': краплинки ' + p.text, p.n >= 1 && p.n <= 4 && value(p.text) === p.n); });
@@ -57,11 +58,11 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
       check(w + ': таблички', s.wrong.length === 3 && new Set([s.v, ...s.wrong]).size === 4);
       if (/\d/.test(s.v)) check(w + ': 1..25', [s.v, ...s.wrong].every((v) => +v >= 1 && +v <= 25));
       if (s.done) { const [a, b] = s.done.split(' = '); example(w, a, b, diff); }
-      if (s.kind === 'letter') check(w + ': пропущена літера', s.word[0][s.now] === s.v && s.wrong.every((c) => !s.word[0].includes(c)));
+      if (s.kind === 'letter') check(w + ': пропущена літера', s.word[0][s.now] === s.v && s.wrong.every((c) => !s.word[0].includes(c)) && noTwin(s.word[0], s.wrong));
       if (s.step) { const r = s.slots.map((x) => +(x || s.v)); num(r); check(w + ': ряд ' + r, r.every((x, i) => x >= 1 && x <= (diff < 5 ? 10 : 25) && (!i || x - r[i - 1] === s.step))); }
     } else if (s.type === 'word') {
       const left = s.signs.slice();
-      check(w + ': вистачає літер', [...s.word[0]].every((c) => { const i = left.indexOf(c); left.splice(i, 1); return i >= 0; }) && s.signs.length <= 7);
+      check(w + ': вистачає літер', [...s.word[0]].every((c) => { const i = left.indexOf(c); left.splice(i, 1); return i >= 0; }) && s.signs.length <= 7 && noTwin(s.word[0], s.signs));
     } else if (s.type === 'echo') check(w + ': луна', s.list.length >= 3 && s.list.length <= 6 && s.list.every((k, i) => Plan.DIET[k] && k !== s.list[i - 1]));
     else if (s.type === 'pattern') check(w + ': візерунок', s.list.every((k) => Plan.FOODS.includes(k)) && s.list.length - s.shown >= 1 && s.list.length <= 8);
     else if (s.type === 'share') check(w + ': порівну', s.total === s.each * s.animals.length && s.total <= 10 && new Set(s.animals).size === s.animals.length);

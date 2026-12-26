@@ -63,7 +63,10 @@
   }
   const spoken = (nums) => ['Скільки буде', ...nums.map((n, i) => (i < nums.length - 1 ? n + ' плюс' : n + '?'))];
   const POPULAR = 'ОАМТНРСІКЛПЕВИДУЯЗБГЧ'.split('');
-  const others = (word, count, rng) => shuffled(POPULAR.filter((c) => !word.includes(c)), rng).slice(0, count);
+  /* І and И are never offered against each other: КІТ and КИТ are both words */
+  const TWIN = { І: 'И', И: 'І' };
+  const strange = (word) => POPULAR.filter((c) => !word.includes(c) && !(TWIN[c] && word.includes(TWIN[c])));
+  const others = (word, count, rng) => shuffled(strange(word), rng).slice(0, count);
 
   /* ---- Orders. The child loads the pieces and decides when it is enough. ----
    * pair   3 🥕 + 2 🍎: several foods at once
@@ -158,7 +161,7 @@
     if (kind === 'letter') {
       const seen = new Set(), words = shuffled(Plan.words(diff), rng).filter((w) => !seen.has(w[0][0]) && seen.add(w[0][0])).slice(0, n);
       e.stops = words.map((w) => ({ items: [{ food: 'parcel', n: 1 }], word: w, want: w[0][0] }));
-      e.houses = street(words.map((w) => w[0][0]), POPULAR.filter((c) => !words.some((w) => w[0].includes(c))), diff, rng).map((label) => ({ label }));
+      e.houses = street(words.map((w) => w[0][0]), strange(words.map((w) => w[0]).join('')), diff, rng).map((label) => ({ label }));
       return Object.assign(e, { title: 'Розвези посилки за літерою!', say: ['Розвези посилки за літерою!'], done: 'Дякуємо за гостинець!' });
     }
     const sums = new Map();
