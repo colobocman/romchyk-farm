@@ -42,8 +42,7 @@ function drawPiece(key, x, y, size, rot = 0, scl = 1) {
   } else if (kind === 'who') {
     drawEmoji(what, x, y, size, rot, scl);
   } else if (kind === 'baby') {
-    const def = animalByKey(what).def;
-    drawEmoji(def.baby || def.emoji, x, y, Math.round(size * 0.9), rot, scl);
+    drawBeastAt(youngOf(what), x, y, size, rot, scl);
   } else drawEmoji(thing(key).emoji, x, y, size, rot, scl);
 }
 

@@ -108,6 +108,7 @@
 <script src="stats.js" data-game="romchyk-farm"></script>
 <script src="vehicles.js"></script>
 <script src="plan.js"></script>
+<script src="beasts.js"></script>
 <script src="errands.js"></script>
 <script src="road.js"></script>
 <script>
@@ -640,7 +641,7 @@ let miniTask = null;
 
 // Runtime entities (positions are fractions, converted via PX() when used).
 const animals = ANIMALS.map((def) => ({
-  def, bounceT: rand(0, TAU), fedT: 0, jumpT: 0, lightT: 0,
+  def, bounceT: rand(0, TAU), fedT: 0, chewT: 0, jumpT: 0, lightT: 0,
 }));
 const ambient = AMBIENT.map((def) => ({ def, bounceT: rand(0, TAU) }));
 const spots = SPOTS.map((def) => ({
@@ -1029,6 +1030,7 @@ function giveHeart(clean) {
 function finishFeeding() {
   const an = request.animal, p = PX(an.def.pos), clean = !request.tries;
   an.fedT = 1.4;
+  an.snack = feedAnim.foods[0];
   lastFedKey = an.def.key;
   if (window.Stats) Stats.used(an.def.name);
   SFX.deliver();
@@ -1251,7 +1253,7 @@ function taskAnimalTap(an) {
     noteAnswer('math', `${t.total} : ${t.animals.length} = ${t.each}`, fair);
     t.busy = true;
     if (fair) {
-      t.animals.forEach((k) => { const a = animalByKey(k), q = PX(a.def.pos); a.fedT = 1.4; spawnHearts(q.x, q.y - 30, 6); });
+      t.animals.forEach((k) => { const a = animalByKey(k), q = PX(a.def.pos); a.fedT = 1.4; a.snack = t.food; spawnHearts(q.x, q.y - 30, 6); });
       SFX.right();
       SFX.munch();
       after(1, () => { if (miniTask === t) endTask(...spokenNumber(t.each)); });
@@ -1312,7 +1314,7 @@ function startCelebration() {
   burstConfetti();
   SFX.fanfare();
   Voice.say(pick(UA.celebration), { force: true });
-  animals.forEach((a) => { a.fedT = 0; a.jumpT = 0; });
+  animals.forEach((a) => { a.fedT = 0; a.chewT = 0; a.jumpT = 0; });
 }
 
 // The parade is counted in a new way every time: from one, backwards, from six, by twos.
@@ -1672,7 +1674,9 @@ function updateParticles(dt) {
 function updateAmbience(dt) {
   animals.forEach((a) => {
     a.bounceT += dt;
+    if (a.fedT > 0) a.chewT = 1.6; // chews on when the joy is over
     a.fedT = Math.max(0, a.fedT - dt);
+    a.chewT = Math.max(0, a.chewT - dt);
     a.jumpT = Math.max(0, a.jumpT - dt);
     a.lightT = Math.max(0, a.lightT - dt);
   });
@@ -2109,6 +2113,14 @@ function animalDrawY(a, p) {
 
 const helpsAnimal = (a) => miniTask && !miniTask.busy && miniTask.t > HELP_AFTER && taskWant().animal === a.def.key;
 
+// The eyes follow the vehicle.
+function lookAt(p, q) {
+  const dx = q.x - p.x, dy = q.y - p.y + 20, d = Math.hypot(dx, dy), k = Math.min(1, d / 60) / (d || 1);
+  return [dx * k, dy * k];
+}
+const BEAST = 84; // how tall an animal is, without the ears
+const overHead = (p) => ({ x: p.x, y: p.y - 14 }); // the clouds and numbers over it
+
 function drawAnimal(a) {
   const p = animalPos(a), i = animals.indexOf(a);
   const loaded = request && request.animal === a && request.hintLevel && request.items.every((x) => x.got === x.n);
@@ -2118,21 +2130,29 @@ function drawAnimal(a) {
   for (let k = 0; k < babies(i); k++) {
     const x = p.x + (k ? -40 : 40), hop = Math.abs(Math.sin(a.bounceT * 3 + k * 2)) * 5;
     drawShadow(x, p.y + 30, 17);
-    drawEmoji(a.def.baby || a.def.emoji, x, p.y + 16 - hop, 32);
+    drawBeast(youngOf(a.def.key), x, p.y + 33 - hop, 38, { blink: (a.bounceT + k) % 3.1 < 0.14, look: lookAt({ x, y: p.y }, p) });
   }
   drawShadow(p.x, p.y + 28, 34);
-  const chew = a.fedT > 0 ? Math.sin(a.fedT * 18) * 0.07 : 0;
+  const sway = a.fedT > 0 ? Math.sin(a.fedT * 18) * 0.05 : 0, breath = Math.sin(a.bounceT * 2.2) * 0.015;
   const place = paradeOn() ? game.fedList.indexOf(a) : -1;
   const counted = place >= 0 && place < game.celebCount;
-  const scl = a.fedT > 0 ? 1.08 : counted ? 1.08 + a.jumpT * 0.5 : 1;
-  drawEmoji(a.def.emoji, p.x, y, 60, chew, scl);
+  const scl = a.fedT > 0 ? 1.08 : counted ? 0.95 + a.jumpT * 0.5 : place >= 0 ? 0.88 : 1; // a little smaller in the line
+  const up = a.jumpT > 0 ? Math.sin((1 - a.jumpT / 0.45) * Math.PI) : 0, waits = feedAnim && feedAnim.animal === a, party = game.state === 'celebration';
+  drawBeast(a.def.key, p.x, y + 32, BEAST * scl, {
+    t: game.time, look: lookAt(p, helperPos()), blink: a.bounceT % 3.7 < 0.14, happy: up > 0 || a.fedT > 0.7 || (party && a.bounceT % 4 > 2),
+    chew: a.chewT > 0 && !up, open: waits, arm: Math.max(up, a.fedT > 0.7 ? 0.7 : 0),
+  }, sway, 1 - breath, 1 + breath);
+  if (a.chewT > 0 && a.snack && FOODS[a.snack]) { // the last bite in the paws
+    const left = clamp(a.chewT / 1.6 - (a.fedT > 0 ? 0 : 0.15), 0, 1);
+    if (left) drawEmoji(FOODS[a.snack].emoji, p.x + sway * 40, y + 12, 30, 0, 0.4 + left * 0.6);
+  }
   const gives = liveSpots().find((s) => s.def.from === a.def.key);
   if (gives) {
     if (spotHint(gives)) drawGlow(p.x, p.y, 85, 0.7);
-    const c = cloud(p, 66, 54);
+    const c = cloud(overHead(p), 66, 54);
     drawPiece(gives.def.food, c.x, c.y, 36, Math.sin(game.time * 4) * 0.12);
   }
-  if (counted) drawOutlinedText(String(paradeNumber(place)), p.x, y - 54 - a.jumpT * 24, 40 + a.jumpT * 50);
+  if (counted) drawOutlinedText(String(paradeNumber(place)), p.x, y - 72 - a.jumpT * 24, 40 + a.jumpT * 50);
 }
 
 // A white cloud with a tail over an animal; returns its centre.
@@ -2157,7 +2177,7 @@ function label(text, x, y, size, color = '#2b2d42') {
 
 // The order: '3 🥕 2 🍎' or '3 + 4 🥕'. One to remember closes after a while.
 function drawThoughtBubble(req) {
-  const p = PX(req.animal.def.pos), { items, order } = req;
+  const p = overHead(PX(req.animal.def.pos)), { items, order } = req;
   if (order.memory && req.openT <= 0) {
     const c = cloud(p, 74, 62);
     drawEmoji('🤔', c.x, c.y, 40, Math.sin(game.time * 2) * 0.08);
@@ -2194,10 +2214,10 @@ function drawAmbient(a) {
   const p = PX(a.def.pos);
   const bob = Math.sin(a.bounceT * 2) * 3;
   if (a.def.key === 'duck') {
-    drawEmoji(a.def.emoji, p.x, p.y + bob, 44);
+    drawDuck(p.x, p.y + bob, 52, { swim: true, blink: a.bounceT % 4.3 < 0.14, flip: helperPos().x < p.x });
   } else {
     drawShadow(p.x, p.y + 26, 30);
-    drawEmoji(a.def.emoji, p.x, p.y + bob, 54);
+    drawBeast('horse', p.x, p.y + 30, 78, { t: game.time, look: lookAt(p, helperPos()), blink: a.bounceT % 4.1 < 0.14 }, 0, 1 + bob * 0.005, 1 - bob * 0.005);
   }
 }
 
@@ -2462,7 +2482,7 @@ function drawTask() {
   if (t.type === 'share') {
     t.animals.forEach((key) => {
       const n = t.given[key], cols = Math.min(4, Math.max(2, n)), rows = Math.max(1, Math.ceil(n / 4));
-      const c = cloud(PX(animalByKey(key).def.pos), cols * 26 + 26, rows * 28 + 22);
+      const c = cloud(overHead(PX(animalByKey(key).def.pos)), cols * 26 + 26, rows * 28 + 22);
       for (let i = 0; i < n; i++) {
         const row = Math.floor(i / 4), inRow = Math.min(4, n - row * 4);
         drawEmoji(FOODS[t.food].emoji, c.x + (i % 4 - (inRow - 1) / 2) * 26, c.y + (row - (rows - 1) / 2) * 28, 25);
@@ -2470,7 +2490,7 @@ function drawTask() {
     });
   } else if (t.type === 'lineup') {
     t.labels.forEach(({ animal, n }) => {
-      const p = PX(animalByKey(animal).def.pos), done = t.order.indexOf(n) < t.i;
+      const p = overHead(PX(animalByKey(animal).def.pos)), done = t.order.indexOf(n) < t.i;
       ctx.fillStyle = done ? '#2f9e44' : '#fff';
       ctx.strokeStyle = done ? '#fff' : '#ffb703';
       ctx.lineWidth = 4;
@@ -2506,7 +2526,7 @@ function drawCard() {
   else if (t.type === 'word') { cells.push({ e: t.word[1], w: 56 }); slots(t.word[0].split('').map((c, i) => (i < t.i ? c : '')), t.i, 46); cells.forEach((c, i) => { c.faint = i > t.landed; }); }
   else if (t.type === 'hide') { if (t.found) return; if (t.word) { cells.push({ e: t.word[1], w: 56 }); slots([...t.word[0]].map((c, i) => (i ? c : '')), 0, 46); } else cells.push({ key: t.toy, w: 52 }, { s: t.text + ' = ' }, { e: '🚩', w: 50 }); }
   else if (t.type === 'baby' || t.type === 'water') return;
-  else if (t.type === 'echo') { cells.push({ e: t.busy ? '👂' : '👆', w: 56 }); slots(t.list.map((k, i) => (i < t.i ? animalByKey(k).def.emoji : '')), t.i, t.list.length > 4 ? 43 : 50); }
+  else if (t.type === 'echo') { cells.push({ e: t.busy ? '👂' : '👆', w: 56 }); slots(t.list.map((k, i) => (i < t.i ? k : '')), t.i, t.list.length > 4 ? 43 : 50); }
   else if (t.type === 'pattern') t.list.forEach((k, i) => cells.push(i < t.shown + t.landed ? { e: FOODS[k].emoji, w: 40, at: i } : { s: '', slot: true, now: i === t.shown + t.landed, w: 44, at: i }));
   else if (t.type === 'lineup') slots(t.order.map((n, i) => (i < t.i ? String(n) : '')), t.i, 58);
   else {
@@ -2548,7 +2568,7 @@ function paintCard(cells) {
       rr(mid - c.w / 2 + 3, 73 - h, c.w - 6, h, 10); ctx.fill();
       if (c.now) { ctx.strokeStyle = '#ff8c1a'; ctx.lineWidth = 3.5; ctx.stroke(); }
       if (c.now) label('?', mid, 75 - h / 2, 30, '#ff8c1a');
-      else if (c.s && t.type === 'echo') drawEmoji(c.s, mid, 46, 34);
+      else if (c.s && t.type === 'echo') drawBeastAt(c.s, mid, 47, 36);
       else if (c.s) label(c.s, mid, 75 - h / 2, 34, c.faint ? '#b4b9c6' : undefined);
       return;
     }

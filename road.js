@@ -250,7 +250,11 @@ function drawEvent(e, gy) {
     const k = e.gone / 1.1, up = Math.abs(Math.sin(k * Math.PI * 2)) * 60;
     if (!e.gone) drawShadow(x, gy + 16, 44);
     if (e.key === 'log') drawLog(x + k * 90, gy - 8 - k * 60, k * 7);
-    else drawEmoji(e.emoji, x + k * 70, gy - 22 - up - k * 70, 86, 0, 1 - k * 0.45);
+    else {
+      const to = { x: x + k * 70, y: gy + 18 - up - k * 70 }, size = 96 * (1 - k * 0.45), o = { t: game.time, blink: game.time % 3 < 0.14, happy: k > 0, arm: k ? 1 : 0, look: [-1, 0.1] };
+      if (e.key === 'duck') drawDuck(to.x, to.y - 26 * (1 - k * 0.45), size * 0.85, { ...o, flip: !k, flap: k ? Math.abs(Math.sin(k * 25)) : 0 });
+      else drawBeast(e.key, to.x, to.y, size, o);
+    }
   }
 }
 
