@@ -1152,6 +1152,7 @@ function signTap(x, y) {
   sign.taken = true;
   drive(() => signPos(sign), () => { sign.used = true; loadPiece('sign:' + sign.ch, signPos(sign)); });
   if (t.type === 'word') {
+    if (t.i === t.word[0].length && window.Stats) Stats.word(t.word[0]);
     if (t.i === t.word[0].length) haulToBoard(t, 0, () => { burstConfetti(); endTask(...(FarmPlan.wordKey(t.word) ? [FarmPlan.wordKey(t.word)] : [])); });
   } else {
     haulToBoard(t, t.now || 0, () => {

@@ -481,6 +481,7 @@ function houseTap(h) {
   const v = village, s = stopNow(), ok = h.label === s.want;
   if (v.e.kind === 'number') noteVillage('math', `${s.text} = ${s.want}`, ok);
   if (v.e.kind === 'letter') noteVillage('letter', s.want, ok);
+  if (v.e.kind === 'name' && !v.houses[0].open) noteVillage('word', s.want, ok); // the names are read without the faces
   if (!ok) { villageMiss(h, labelClips(h.label)); return; }
   v.busy = true;
   SFX.right();
