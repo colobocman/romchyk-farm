@@ -551,6 +551,7 @@ function sackTap(s) {
 function endVillage() {
   const v = village;
   v.over = true;
+  keepRound(null, !v.tries);
   burstConfetti();
   after(0.7, () => { Letters.say([v.e.done]); bubble(shown(v.e.done)); });
   if (v.e.kind !== 'market') after(1.6, growVillage);

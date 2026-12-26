@@ -74,7 +74,8 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
 }
 check('числа понад десять трапляються зрідка: ' + big + ' з ' + numbers, big / numbers < 0.05);
 check('слова на 3–4 літери', Plan.WORDS.every((w) => (w[0].length >= 3 && w[0].length <= 4) || w[0] === 'РОМЧИК'));
-check('починаємо з рідних', Plan.words(0).map((w) => w[0]).join() === 'МАМА,ТАТО,БАБА,РОМЧИК');
+check('без вправності слів теж більшає', Plan.words(0, 6).length === 9 && Plan.words(0, 40).length === Plan.WORDS.length && [0, 1, 2, 3, 4].every((l) => Plan.words(0, l).length === 4));
+check('починаємо з рідних', Plan.words(0, 0).map((w) => w[0]).join() === 'МАМА,ТАТО,БАБА,РОМЧИК');
 
 // --- озвучка: кожен запис, який може попросити гра, є у файлі ---
 Plan.WORDS.forEach((w) => { if (Plan.wordKey(w)) keys.add(Plan.wordKey(w)); [...w[0]].forEach((c) => keys.add(c)); });

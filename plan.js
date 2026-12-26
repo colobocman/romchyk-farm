@@ -28,7 +28,9 @@
     ['КОЗА', '🐐'], ['СІК', '🧃'], ['МЕД', '🍯'],
     ['МОРЕ', '🌊', 'Море'], ['КИТ', '🐳'], ['ДЖИП', '🚙', 'Джип'], ['ГРИБ', '🍄'], ['СНІГ', '❄️'],
   ];
-  Plan.words = (diff) => Plan.WORDS.slice(0, [4, 9, 15, 22, 27, 27][diff]);
+  /* New words come with skill, and also just with time: whoever finds the sums hard must not be left with four words. */
+  let round = 0;
+  Plan.words = (diff, level = round) => Plan.WORDS.slice(0, Math.max([4, 9, 15, 22, 27, 27][diff], level < 5 ? 4 : level < 12 ? 9 : level < 20 ? 15 : level < 30 ? 22 : 27));
   Plan.wordKey = (w) => (w[2] === undefined ? w[0][0] + w[0].slice(1).toLowerCase() + '!' : w[2]);
   const WHO = Plan.WHO = Object.fromEntries(Plan.WORDS.map((w) => [w[0], w[1]]));
 
@@ -43,7 +45,7 @@
   let recent = [];
   function freshWord(list, rng) {
     const left = list.filter((w) => !recent.includes(w[0])), w = one(left.length ? left : list, rng);
-    recent = [w[0], ...recent].slice(0, 3);
+    recent = [w[0], ...recent].slice(0, list.length > 6 ? 5 : 2);
     return w;
   }
   /* numbers that look right but are not: neighbours and a step off; past ten only when the answer is there */
@@ -266,6 +268,7 @@
   /* A round: three animals, a trip to the village, an errand on the farm, two puzzles, one mission before the parade. */
   Plan.create = function (level, diff, last, rng) {
     rng = rng || Math.random;
+    round = level;
     diff = Math.max(0, Math.min(Plan.TOP, diff | 0));
     let who = shuffled(Object.keys(Plan.DIET), rng);
     if (who[0] === last) who.push(who.shift());

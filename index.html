@@ -655,7 +655,7 @@ const Save = {
     // `v: 3`: the levels became easier and start from the first words again; level and vehicle stay.
     const same = d.v === 3;
     return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, road: num(d.road, 9), share: num(d.share, 9), rides: num(d.rides, 1e6), hide: num(d.hide, 9), box: num(d.box, 9), pot: num(d.pot, 9),
-      vil: num(d.vil, 99), up: Array.isArray(d.up) ? d.up.filter((k) => k in UPGRADES) : [], gifts: d.gifts && typeof d.gifts === 'object' ? d.gifts : {}, vehicle: num(d.vehicle, 1e6) };
+      vil: num(d.vil, 99), up: Array.isArray(d.up) ? d.up.filter((k) => k in UPGRADES) : [], gifts: d.gifts && typeof d.gifts === 'object' ? d.gifts : {}, round: d.round && typeof d.round === 'object' ? d.round : null, vehicle: num(d.vehicle, 1e6) };
   })(),
   store() { try { localStorage.setItem('rf2_progress', JSON.stringify(this.data)); } catch (e) { /* private mode */ } },
 };
@@ -666,6 +666,7 @@ const Garage = {
     const d = Save.data;
     d.vehicle++;
     d.level++;
+    d.round = null;
     // Two good rounds make it a step harder, one bad round a step easier.
     d.good = game.misses <= 3 ? d.good + 1 : 0;
     const step = game.misses > 8 ? -1 : d.good > 1 ? 1 : 0;
@@ -767,11 +768,35 @@ function spawnFloat(text, x, y, size = 90) {
 
 let lastFedKey = null;
 
-function startRound() {
-  const { level, diff } = Save.data, plan = FarmPlan.create(level, diff, lastFedKey);
-  game.fed = 0;
-  game.misses = 0;
-  game.golden = [];
+// A round takes minutes, and a phone call must not take it away: what is left of it is kept
+// after every step. ROUND is the format of a kept round: raise it when steps in plan.js change shape.
+const ROUND = 1;
+const STEP_TYPES = ['order', 'errand', 'hide', 'baby', 'water', 'signs', 'word', 'echo', 'pattern', 'share', 'lineup'];
+
+// `current` is the step that has just begun (a finished one is not kept), `heart` one that is about to be given.
+function keepRound(current, heart) {
+  const golden = game.golden.slice(0, game.fed);
+  if (heart !== undefined) golden.push(heart);
+  Save.data.round = JSON.parse(JSON.stringify({
+    v: ROUND, level: Save.data.level, steps: current ? [current, ...game.steps] : game.steps,
+    fed: golden.length, golden, misses: game.misses, finish: game.finish, march: game.fedList.map((a) => a.def.key),
+  }));
+  Save.store();
+}
+
+function keptRound() {
+  const r = Save.data.round, whole = (n, top) => Number.isInteger(n) && n >= 0 && n <= top;
+  if (!r || r.v !== ROUND || r.level !== Save.data.level || !Array.isArray(r.steps) || !Array.isArray(r.march) || !Array.isArray(r.golden)) return null;
+  const ok = r.steps.length < 9 && r.steps.every((s) => s && STEP_TYPES.includes(s.type)) && r.march.length === GOAL_FED
+    && new Set(r.march).size === GOAL_FED && r.march.every(animalByKey) && whole(r.fed, GOAL_FED) && whole(r.misses, 1e4) && FarmPlan.FINISH.includes(r.finish);
+  return ok ? JSON.parse(JSON.stringify(r)) : null;
+}
+
+function startRound(goOn) {
+  const { level, diff } = Save.data, fresh = FarmPlan.create(level, diff, lastFedKey), kept = goOn ? keptRound() : null, plan = kept || fresh;
+  game.fed = kept ? kept.fed : 0;
+  game.misses = kept ? kept.misses : 0;
+  game.golden = kept ? kept.golden : [];
   game.steps = plan.steps;
   game.finish = plan.finish;
   game.fedList = plan.march.map(animalByKey);
@@ -795,9 +820,16 @@ const babies = (i) => (Save.data.level > i ? 1 : 0) + (Save.data.level > i + ANI
 function nextStep() {
   if (game.state !== 'playing' || request || miniTask || village || ride) return;
   const step = game.steps.shift();
-  if (!step) startCelebration();
-  else if (step.type === 'order' || step.type === 'errand') startOrder(step);
-  else startTask(step);
+  if (!step) { startCelebration(); return; }
+  keepRound(step);
+  try {
+    if (step.type === 'order' || step.type === 'errand') startOrder(step); else startTask(step);
+  } catch (e) { // a damaged save: a new round instead
+    request = null;
+    miniTask = null;
+    startRound();
+    after(0.5, nextStep);
+  }
 }
 
 const MEMORY = 4.5; // seconds an order to remember stays open
@@ -987,6 +1019,7 @@ function giveHeart(clean) {
   game.fed++;
   game.hudPop = 0.45;
   SFX.countDing(game.fed);
+  keepRound();
   return clean && game.fed >= 3 && game.golden.slice(game.fed - 3, game.fed).every(Boolean) && !game.golden[game.fed - 4];
 }
 
@@ -1121,6 +1154,7 @@ function rightStep(x, y, label) {
 }
 
 function endTask(...clips) {
+  keepRound();
   miniTask = null;
   bubbleEl.classList.remove('show');
   Letters.say([...clips, pick(PRAISE)]);
@@ -2602,7 +2636,7 @@ function startPlay() {
   Music.start();
   titleEl.style.display = 'none';
   game.state = 'playing';
-  startRound();
+  startRound(true);
   Voice.say(pick(UA.greetings), { force: true });
   after(1.8, nextStep);
 }
