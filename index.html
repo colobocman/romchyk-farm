@@ -202,7 +202,7 @@ const SPOTS = [
   { food: 'corn',    style: 'bed',   pos: { land: { x: 0.64, y: 0.19 }, port: { x: 0.82, y: 0.125 } } },
   { food: 'hay',     style: 'stack', pos: { land: { x: 0.93, y: 0.34 }, port: { x: 0.52, y: 0.24 } } },
   { food: 'pumpkin', style: 'patch', pos: { land: { x: 0.07, y: 0.57 }, port: { x: 0.14, y: 0.345 } } },
-  { food: 'potato',  style: 'patch', pos: { land: { x: 0.10, y: 0.82 }, port: { x: 0.20, y: 0.86 } } },
+  { food: 'potato',  style: 'patch', pos: { land: { x: 0.10, y: 0.82 }, port: { x: 0.13, y: 0.80 } } },
   // These are here only while an errand asks for them.
   { food: 'flower',  style: 'flowers', extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
   { food: 'parcel',  style: 'pile',    extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
@@ -250,7 +250,8 @@ const UA = {
     'Ромчику, тваринки хочуть гостинців!',
   ],
   some: (f, n) => (n === 1 ? f.acc : n === 2 ? f.two : n === 3 ? f.three : n + ' ' + f.emoji),
-  order: (a, o) => (a ? `${cap(a.name)} хоче ` : o.title + ' ') + (o.text ? `${o.text} ${thing(o.items[0].food).emoji}`.replace(/ /g, '\u00a0') : o.items.map((i) => `${i.n}\u00a0${thing(i.food).emoji}`).join(' ')) + (o.memory ? ' Запамʼятай!' : ''),
+  // Numbers stay in the cloud or on the board: the text must not cover the beds for long.
+  order: (a, o) => (o.memory ? 'Запамʼятай!' : a ? `${cap(a.name)} хоче їсти!` : o.title),
   fed: ['Смакота!', 'Тваринка радіє!', 'Молодець, Ромчику!', 'Дякуємо за гостинець!'],
   celebration: ['Ура! Усі тваринки ситі!', 'Ромчик нагодував ферму!', 'Свято на фермі!'],
   fedAll: 'Які ми молодці!',
@@ -293,7 +294,7 @@ const SEASONS = [
   { grass: ['#a5e07a', '#7fd06a'], tuft: 'rgba(60, 140, 50, 0.35)', fall: ['🌸'] },
 ];
 let season = SEASONS[0];
-const flakes = Array.from({ length: 14 }, () => ({ fx: Math.random(), fy: Math.random(), v: rand(0.03, 0.07), a: rand(0, TAU) }));
+const flakes = Array.from({ length: 5 }, () => ({ fx: Math.random(), fy: Math.random(), v: rand(0.03, 0.07), a: rand(0, TAU) }));
 
 function paintSeason() {
   bgGrad = ctx.createLinearGradient(0, 0, 0, worldH);
@@ -636,7 +637,7 @@ const Save = {
     d = d && typeof d === 'object' ? d : { vehicle: old };
     // `v: 3`: the levels became easier and start from the first words again; level and vehicle stay.
     const same = d.v === 3;
-    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, vehicle: num(d.vehicle, 1e6) };
+    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, road: num(d.road, 9), share: num(d.share, 9), vehicle: num(d.vehicle, 1e6) };
   })(),
   store() { try { localStorage.setItem('rf2_progress', JSON.stringify(this.data)); } catch (e) { /* private mode */ } },
 };
@@ -676,7 +677,6 @@ const particles = [];  // hearts, sparkles
 const confetti = [];
 const floats = [];     // rising big numbers
 const butterflies = [
-  { fx: rand(0.2, 0.8), fy: rand(0.2, 0.6), a: rand(0, TAU), t: rand(0, 9) },
   { fx: rand(0.2, 0.8), fy: rand(0.2, 0.6), a: rand(0, TAU), t: rand(0, 9) },
 ];
 const clouds = [
@@ -902,6 +902,11 @@ function pickupFood() {
   spawnSparkles(p.x, p.y, 8);
   spawnFloat(String(item.got), p.x, p.y - 30, 70);
   Letters.say([item.got + '!']);
+  // The first trips to the village: once everything is loaded, a hand shows the way.
+  if (!request.animal && Save.data.road < 2 && request.items.every((i) => i.got === i.n)) {
+    request.hand = true;
+    Voice.say('Натисни на стрілку, їдемо в село!', { queue: true });
+  }
 }
 
 // The vehicle is next to the animal or by the road sign: is it what was asked for?
@@ -1002,7 +1007,7 @@ function startTask(step) {
     const places = signPlaces(chars.length);
     t.signs = chars.map((ch, i) => ({ ch, spot: places[i], wobT: 0, taken: false, used: false }));
   }
-  if (t.type === 'share') fillShare();
+  if (t.type === 'share') { fillShare(); t.hand = Save.data.share < 2; }
   if (t.type === 'hide' || t.type === 'baby') parkHelper();
   askTask(true);
 }
@@ -1168,6 +1173,7 @@ function taskAnimalTap(an) {
     endTask('Усі цифри на місці!');
   } else if (t.type === 'share' && t.animals.includes(key) && !t.busy) {
     t.given[key]++;
+    if (t.hand) { t.hand = false; learnt('share'); }
     helper.cargo.pop();
     fly(t.food, cargoPos(), { x: p.x, y: p.y - 70 }, 0);
     t.t = 0;
@@ -1912,10 +1918,18 @@ function drawFlowers() {
   }
 }
 
-// Leaves, snow or petals, depending on the season.
+// A few pale leaves, snowflakes or petals, always behind everything that matters.
 function drawWeather() {
   if (!season.fall) return;
-  flakes.forEach((f, i) => drawEmoji(season.fall[i % season.fall.length], f.fx * worldW + Math.sin(f.a) * 14, f.fy * worldH, 22, f.a * 0.5));
+  flakes.forEach((f, i) => {
+    const spr = emojiSprite(season.fall[i % season.fall.length], 22), box = spr.width / 2;
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.translate(f.fx * worldW + Math.sin(f.a) * 14, f.fy * worldH);
+    ctx.rotate(f.a * 0.5);
+    ctx.drawImage(spr, -box / 2, -box / 2, box, box);
+    ctx.restore();
+  });
 }
 
 function drawButterflies() {
@@ -2056,9 +2070,10 @@ function drawThoughtBubble(req) {
     return;
   }
   if (!order.text) {
-    const c = cloud(p, items.length * 80 + 22, 66);
+    const c = cloud(p, items.length * 98 + 6, 66);
     items.forEach((i, k) => {
-      const x = c.x + (k - (items.length - 1) / 2) * 80;
+      const x = c.x + (k - (items.length - 1) / 2) * 98;
+      if (k) { ctx.fillStyle = '#ffd98a'; rr(x - 51, c.y - 20, 4, 40, 2); ctx.fill(); }
       label(String(i.n), x - 20, c.y + 2, 42);
       drawEmoji(FOODS[i.food].emoji, x + 17, c.y, 36);
     });
@@ -2464,6 +2479,8 @@ function render() {
   drawSun();
   drawSunflowers();
   drawFlowers();
+  drawButterflies();
+  drawWeather();
   drawBuilding('coop');
   drawBuilding('barn');
   for (const s of liveSpots()) drawSpot(s);
@@ -2482,12 +2499,12 @@ function render() {
 
   if (request && request.animal && !feedAnim) drawThoughtBubble(request);
   if (miniTask) drawTask();
+  if (request && request.hand && !request.queue.length) drawHand(roadPos());
+  if (miniTask && miniTask.hand) drawHand(PX(animalByKey(miniTask.animals[0]).def.pos));
   drawFeedAnim();
   drawHops();
   if (!miniTask || !miniTask.busy) drawFlights(); // those to the board fly over it
   drawHopBack();
-  drawButterflies();
-  drawWeather();
   const gift = game.state === 'celebration' && game.scene === 'gift';
   if (gift) drawGift();
   drawParticles();

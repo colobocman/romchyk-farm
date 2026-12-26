@@ -251,6 +251,13 @@ function endErrand(clip, clean) {
 
 const roadPos = () => PX(DECOR.road);
 
+// The hand that shows a new kind of tap, only until the child has learnt it.
+const learnt = (what) => { Save.data[what] = Math.min(8, Save.data[what] + 1); Save.store(); };
+function drawHand(p) {
+  const k = Math.abs(Math.sin(game.time * 3.2));
+  drawEmoji('👆', p.x + 14, p.y + 40 + k * 16, 62);
+}
+
 function drawRoadSign() {
   const p = roadPos(), go = helper.cargo.length > 0, full = request.items.every((i) => i.got === i.n);
   if (request.hintLevel && full) drawGlow(p.x, p.y, 110, 1);
@@ -329,6 +336,7 @@ const villageStop = () => (village.e.kind === 'market' ? { x: stallPos().x, y: s
   : { x: worldW / 2, y: (isPortrait() ? 0.37 : 0.56) * worldH + ROAD_GAP });
 
 function goToVillage(e) {
+  learnt('road');
   request = null;
   SFX.honk(helper.kind.horn);
   Voice.say('Їдемо!', { force: true, clips: ['Машину завантажено! Їдемо!'] });
@@ -527,12 +535,12 @@ function drawVillage() {
   ctx.setLineDash([]);
   if (port && v.houses.length === 3) { drawEmoji('🌳', worldW * 0.68, worldH * 0.61, 100); drawEmoji('🌳', worldW * 0.86, worldH * 0.64, 76); }
 
+  drawWeather();
   v.houses.forEach(drawHouse);
   if (v.sacks) { drawStall(); if (!v.busy || v.paid) v.sacks.forEach(drawSack); }
   drawHelper();
   drawFlights();
   drawHops();
-  drawWeather();
   drawParticles();
   if (!v.over && (!v.busy || v.e.stops.length)) drawVillageCard();
 }
@@ -655,7 +663,7 @@ function drawErrandCard() {
   const { order, items } = request, cells = [];
   cells.push({ e: order.kind === 'market' ? '🛒' : '🏡', w: 52 });
   if (order.text) cells.push({ s: order.text }, { key: items[0].food, w: 52 });
-  else items.forEach((i) => cells.push({ s: String(i.n), w: 36 }, { key: i.food, w: 50 }));
+  else items.forEach((i, k) => cells.push({ s: '', w: k ? 26 : 8 }, { s: String(i.n), w: 32 }, { key: i.food, w: 50 }));
   paintCard(cells);
   if (request.hintLevel < 2 || !order.text) return;
   // Too hard? The pieces themselves come up under the sum: count them.
