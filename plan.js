@@ -259,36 +259,39 @@
   };
   /* the fed animals line up for the parade by their numbers */
   Plan.lineup = function (animals, diff, rng) {
-    const top = [7, 10, 10, 10, 10, 20][diff], down = diff > 1 && rng() < 0.5, set = new Set();
+    const top = diff < 1 ? 7 : diff > 4 && rng() < 0.4 ? 15 : 10, down = diff > 1 && rng() < 0.5, set = new Set();
     while (set.size < animals.length) set.add(int(1, top, rng));
     const nums = shuffled([...set], rng);
     return { type: 'lineup', down, labels: animals.map((a, i) => ({ animal: a, n: nums[i] })), order: nums.slice().sort((a, b) => (down ? b - a : a - b)) };
   };
 
   Plan.FINISH = ['lineup', 'word', 'share', 'echo'];
-  Plan.VILLAGE = ['name', 'market', 'taxi', 'name', 'letter', 'name', 'number'];
-  Plan.NEAR = ['hide', 'baby', 'water', 'hide', 'market', 'baby'];
-  /* A round: three animals, a trip to the village, an errand on the farm, two puzzles, one mission before the parade. */
+  /* 9, 5, 11 and the 4 missions have no common divisor, so rounds do not repeat each other; one ride to the village in each */
+  Plan.VILLAGE = ['name', 'market', 'taxi', 'name', 'letter', 'name', 'market', 'number', 'name'];
+  Plan.NEAR = ['hide', 'baby', 'water', 'hide', 'baby'];
+  Plan.PUZZLES = ['letter', 'pattern', 'math', 'echo', 'letter', 'number', 'share', 'math', 'word', 'number', 'pattern'];
+  /* A round is short, the variety comes from round to round:
+   * an animal to feed, a trip to the village, one puzzle, an errand on the farm, a mission before the parade. */
   Plan.create = function (level, diff, last, rng) {
     rng = rng || Math.random;
     round = level;
     diff = Math.max(0, Math.min(Plan.TOP, diff | 0));
     let who = shuffled(Object.keys(Plan.DIET), rng);
     if (who[0] === last) who.push(who.shift());
-    who = who.slice(0, 5); // three are fed, all five march
-    const kinds = shuffled(ORDERS[diff], rng), orders = kinds.map((k, i) => Plan.order(k, who[i], diff, rng));
-    const finish = Plan.FINISH[level % Plan.FINISH.length], far = Plan.VILLAGE[level % 7], story = Math.floor(level / 7) * 3 + (level % 7 >> 1);
-    const quiz = [() => Plan.missing(diff, rng), () => Plan.sum(diff, rng), () => Plan.row(diff, rng)];
-    const play = ['pattern', 'echo', 'share', 'word'].filter((k) => k !== finish);
+    who = who.slice(0, 5); // one is fed, all five march
+    const finish = Plan.FINISH[level % Plan.FINISH.length], turn = level % 9, far = Plan.VILLAGE[turn];
+    const story = Math.floor(level / 9) * 4 + Plan.VILLAGE.slice(0, turn).filter((k) => k === 'name').length;
     const make = (k, big) => (k === 'lineup' ? Plan.lineup(who, diff, rng)
       : k === 'echo' ? Plan.echo(3 + (diff >> 1) + (big ? 1 : 0), rng)
+      : k === 'letter' ? Plan.missing(diff, rng) : k === 'math' ? Plan.sum(diff, rng) : k === 'number' ? Plan.row(diff, rng)
       : k === 'word' ? Plan.word(diff, rng) : k === 'share' ? Plan.share(diff, rng) : Plan.pattern(diff, rng));
-    const spot = level % 6, close = Plan.NEAR[spot] === far ? 'water' : Plan.NEAR[spot];
+    const next = Plan.PUZZLES[level % 11], puzzle = next === finish ? 'letter' : next;
+    const spot = level % 5, close = Plan.NEAR[spot];
     return {
       finish, march: who,
-      steps: [orders[0], Plan.errand(far, diff, story, rng), quiz[level % 3](), orders[1],
-        close === 'hide' ? Plan.hide(diff, Math.floor(level / 6) * 2 + (spot ? 1 : 0), rng) : close === 'water' ? Plan.water(diff, rng) : close === 'baby' ? Plan.baby(rng) : Plan.errand(close, diff, 0, rng),
-        make(play[level % play.length]), orders[2], Object.assign(make(finish, true), { finish: true })],
+      steps: [Plan.order(ORDERS[diff][level % 3], who[0], diff, rng), Plan.errand(far, diff, story, rng), make(puzzle),
+        close === 'hide' ? Plan.hide(diff, Math.floor(level / 5) * 2 + (spot ? 1 : 0), rng) : close === 'water' ? Plan.water(diff, rng) : Plan.baby(rng),
+        Object.assign(make(finish, true), { finish: true })],
     };
   };
 

@@ -144,7 +144,8 @@ function pick(pool) {
 
 /* ============================== Game data ============================== */
 
-const GOAL_FED = 5;
+const MARCH = 5; // how many animals walk in the parade
+const DELIVERIES = ['order', 'errand', 'hide', 'baby', 'water']; // each of these steps gives a heart
 
 // All user-facing strings are Ukrainian (the game is for a Ukrainian child);
 // code and comments are English by project convention.
@@ -612,7 +613,8 @@ const Letters = {
 const game = {
   state: 'title', // 'title' | 'playing' | 'celebration'
   time: 0,
-  fed: 0,
+  fed: 0,             // hearts earned in this round
+  hearts: 3,          // and how many there are to earn
   finish: '',         // the mission before the parade
   steps: [],          // what is left of this round, see plan.js
   misses: 0,          // wrong tries in this round
@@ -654,7 +656,7 @@ const Save = {
     d = d && typeof d === 'object' ? d : { vehicle: old };
     // `v: 3`: the levels became easier and start from the first words again; level and vehicle stay.
     const same = d.v === 3;
-    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, road: num(d.road, 9), share: num(d.share, 9), rides: num(d.rides, 1e6), hide: num(d.hide, 9), box: num(d.box, 9), pot: num(d.pot, 9),
+    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 3) : 0, road: num(d.road, 9), share: num(d.share, 9), rides: num(d.rides, 1e6), hide: num(d.hide, 9), box: num(d.box, 9), pot: num(d.pot, 9),
       vil: num(d.vil, 99), up: Array.isArray(d.up) ? d.up.filter((k) => k in UPGRADES) : [], gifts: d.gifts && typeof d.gifts === 'object' ? d.gifts : {}, round: d.round && typeof d.round === 'object' ? d.round : null, vehicle: num(d.vehicle, 1e6) };
   })(),
   store() { try { localStorage.setItem('rf2_progress', JSON.stringify(this.data)); } catch (e) { /* private mode */ } },
@@ -667,9 +669,9 @@ const Garage = {
     d.vehicle++;
     d.level++;
     d.round = null;
-    // Two good rounds make it a step harder, one bad round a step easier.
-    d.good = game.misses <= 3 ? d.good + 1 : 0;
-    const step = game.misses > 8 ? -1 : d.good > 1 ? 1 : 0;
+    // Three good rounds make it a step harder, one bad round a step easier.
+    d.good = game.misses <= 2 ? d.good + 1 : 0;
+    const step = game.misses > 5 ? -1 : d.good > 2 ? 1 : 0;
     if (step) d.good = 0;
     d.diff = clamp(d.diff + step, 0, FarmPlan.TOP);
     Save.store();
@@ -787,8 +789,8 @@ function keepRound(current, heart) {
 function keptRound() {
   const r = Save.data.round, whole = (n, top) => Number.isInteger(n) && n >= 0 && n <= top;
   if (!r || r.v !== ROUND || r.level !== Save.data.level || !Array.isArray(r.steps) || !Array.isArray(r.march) || !Array.isArray(r.golden)) return null;
-  const ok = r.steps.length < 9 && r.steps.every((s) => s && STEP_TYPES.includes(s.type)) && r.march.length === GOAL_FED
-    && new Set(r.march).size === GOAL_FED && r.march.every(animalByKey) && whole(r.fed, GOAL_FED) && whole(r.misses, 1e4) && FarmPlan.FINISH.includes(r.finish);
+  const ok = r.steps.length < 9 && r.steps.every((s) => s && STEP_TYPES.includes(s.type)) && r.march.length === MARCH
+    && new Set(r.march).size === MARCH && r.march.every(animalByKey) && whole(r.fed, 5) && whole(r.misses, 1e4) && FarmPlan.FINISH.includes(r.finish);
   return ok ? JSON.parse(JSON.stringify(r)) : null;
 }
 
@@ -800,6 +802,7 @@ function startRound(goOn) {
   game.steps = plan.steps;
   game.finish = plan.finish;
   game.fedList = plan.march.map(animalByKey);
+  game.hearts = game.fed + plan.steps.filter((s) => DELIVERIES.includes(s.type)).length; // a round kept by an older version has more
   hops = [];
   trips = [];
   flights = [];
@@ -2430,9 +2433,9 @@ function drawFloats() {
 
 // Hearts for fed animals; a golden one means the order was right at the first try.
 function drawHUD() {
-  const cx = worldW / 2, y = 46 + safeTop, gap = 52, fed = game.state === 'celebration' ? game.celebCount : game.fed;
-  for (let i = 0; i < GOAL_FED; i++) {
-    const x = cx + (i - (GOAL_FED - 1) / 2) * gap;
+  const cx = worldW / 2, y = 46 + safeTop, gap = 52, { fed, hearts } = game;
+  for (let i = 0; i < hearts; i++) {
+    const x = cx + (i - (hearts - 1) / 2) * gap;
     const filled = i < fed;
     const popping = filled && i === fed - 1 && game.hudPop > 0;
     const s = 16 * (popping ? 1 + game.hudPop * 0.9 : 1);

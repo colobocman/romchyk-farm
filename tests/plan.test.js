@@ -23,10 +23,10 @@ const example = (w, text, v, diff) => {
 for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; level++) {
   const w = 'складність ' + diff + ' рівень ' + level, p = Plan.create(level, diff, 'cow');
   const orders = p.steps.filter((s) => s.type === 'order');
-  check(w + ': три різні тваринки', new Set(orders.map((o) => o.animal)).size === 3 && orders[0].animal !== 'cow');
+  check(w + ': одна голодна тваринка', orders.length === 1 && orders[0].animal !== 'cow');
   check(w + ': на параді п’ятеро', new Set(p.march).size === 5 && orders.every((o) => p.march.includes(o.animal)));
-  check(w + ': п’ять сердець', p.steps.filter((s) => ['order', 'errand', 'hide', 'baby', 'water'].includes(s.type)).length === 5);
-  check(w + ': місія в кінці', p.steps.length === 8 && p.steps[7].finish && p.steps[7].type === p.finish && p.finish === Plan.FINISH[level % 4]);
+  check(w + ': три серця', p.steps.filter((s) => ['order', 'errand', 'hide', 'baby', 'water'].includes(s.type)).length === 3);
+  check(w + ': місія в кінці', p.steps.length === 5 && p.steps[4].finish && p.steps[4].type === p.finish && p.steps[2].type !== p.finish && p.finish === Plan.FINISH[level % 4]);
   for (const s of p.steps) {
     [...(s.say || []), ...(s.ask || [])].forEach((k) => keys.add(k));
     if (s.done && s.type !== 'signs') keys.add(s.done);
@@ -74,6 +74,10 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
   }
 }
 check('числа понад десять трапляються зрідка: ' + big + ' з ' + numbers, big / numbers < 0.05);
+// за довгу гру трапляється все
+const met = new Set();
+for (let level = 0; level < 12; level++) Plan.create(level, 0, '').steps.forEach((s) => met.add(s.type + (s.kind && s.type !== 'order' ? ':' + s.kind : '')));
+check('за дюжину раундів трапляється кожна справа: ' + [...met].join(), ['order', 'errand:name', 'errand:market', 'errand:taxi', 'errand:letter', 'errand:number', 'hide', 'baby', 'water', 'signs:letter', 'signs:math', 'signs:number', 'pattern', 'echo', 'share', 'word', 'lineup'].every((k) => met.has(k)));
 check('слова на 3–4 літери', Plan.WORDS.every((w) => (w[0].length >= 3 && w[0].length <= 4) || w[0] === 'РОМЧИК'));
 check('без вправності слів теж більшає', Plan.words(0, 6).length === 9 && Plan.words(0, 40).length === Plan.WORDS.length && [0, 1, 2, 3, 4].every((l) => Plan.words(0, l).length === 4));
 check('починаємо з рідних', Plan.words(0, 0).map((w) => w[0]).join() === 'МАМА,ТАТО,БАБА,РОМЧИК');
