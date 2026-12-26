@@ -102,11 +102,12 @@
   <h1>Ромчик:<br> Весела Ферма</h1>
   <div id="trow"><span>🐑</span><span>🐰</span><span>🐮</span><span>🐷</span><span>🐔</span><span>🐐</span></div>
   <button id="play">▶ ГРАТИ</button>
-  <p id="subtitle">Збери замовлення для тваринок!</p>
+  <p id="subtitle">Збирай, вези й пригощай!</p>
 </div>
 <script src="stats.js" data-game="romchyk-farm"></script>
 <script src="vehicles.js"></script>
 <script src="plan.js"></script>
+<script src="errands.js"></script>
 <script>
 'use strict';
 
@@ -202,6 +203,10 @@ const SPOTS = [
   { food: 'hay',     style: 'stack', pos: { land: { x: 0.93, y: 0.34 }, port: { x: 0.52, y: 0.24 } } },
   { food: 'pumpkin', style: 'patch', pos: { land: { x: 0.07, y: 0.57 }, port: { x: 0.14, y: 0.345 } } },
   { food: 'potato',  style: 'patch', pos: { land: { x: 0.10, y: 0.82 }, port: { x: 0.20, y: 0.86 } } },
+  // These are here only while an errand asks for them.
+  { food: 'flower',  style: 'flowers', extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
+  { food: 'parcel',  style: 'pile',    extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
+  { food: 'tool',    style: 'tools',   extra: true, pos: { land: { x: 0.905, y: 0.55 }, port: { x: 0.88, y: 0.44 } } },
 ];
 
 const DECOR = {
@@ -211,6 +216,9 @@ const DECOR = {
   sun:   { land: { x: 0.055, y: 0.10 }, port: { x: 0.09, y: 0.045 } },
   sunflowers: { land: { x: 0.545, y: 0.075 }, port: { x: 0.62, y: 0.025 } },
   helperHome: { land: { x: 0.47, y: 0.64 }, port: { x: 0.50, y: 0.59 } },
+  yard:  { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } },  // a guest, a box, a flower bed
+  park:  { land: { x: 0.47, y: 0.73 }, port: { x: 0.50, y: 0.645 } },  // where the vehicle waits meanwhile
+  road:  { land: { x: 0.36, y: 0.60 }, port: { x: 0.47, y: 0.79 } },   // the sign that points to the village
 };
 
 // The helper: a new vehicle rolls out of the barn after every round, then the list starts over.
@@ -242,10 +250,10 @@ const UA = {
     'Ромчику, тваринки хочуть гостинців!',
   ],
   some: (f, n) => (n === 1 ? f.acc : n === 2 ? f.two : n === 3 ? f.three : n + ' ' + f.emoji),
-  order: (a, o) => `${cap(a.name)} хоче ` + (o.text ? `${o.text} ${FOODS[o.items[0].food].emoji}`.replace(/ /g, '\u00a0') : o.items.map((i) => `${i.n}\u00a0${FOODS[i.food].emoji}`).join(' ')) + (o.memory ? ' Запамʼятай!' : ''),
+  order: (a, o) => (a ? `${cap(a.name)} хоче ` : o.title + ' ') + (o.text ? `${o.text} ${thing(o.items[0].food).emoji}`.replace(/ /g, '\u00a0') : o.items.map((i) => `${i.n}\u00a0${thing(i.food).emoji}`).join(' ')) + (o.memory ? ' Запамʼятай!' : ''),
   fed: ['Смакота!', 'Тваринка радіє!', 'Молодець, Ромчику!', 'Дякуємо за гостинець!'],
   celebration: ['Ура! Усі тваринки ситі!', 'Ромчик нагодував ферму!', 'Свято на фермі!'],
-  fedAll: 'Пʼять тваринок нагодовано! Ура!',
+  fedAll: 'Які ми молодці!',
   again: 'Граємо ще! Хто тепер голодний?',
   sunTap: 'Сонечко сміється!',
   gift: (v) => `Подарунок! ${v.name}!`,
@@ -526,7 +534,8 @@ const Letters = {
     this.busy = false;
   },
   clip(key, take) {
-    const all = (window.LETTER_CLIPS || {})[key];
+    // 'Нова фраза!|Стара фраза!': the first one that is recorded.
+    const clips = window.LETTER_CLIPS || {}, all = clips[key.split('|').find((k) => clips[k])];
     if (!all) return Promise.resolve(null);
     const n = take % all.length, id = key + n;
     if (!this.cache[id]) {
@@ -596,10 +605,13 @@ const game = {
   scene: 'parade',    // inside celebration: 'parade' | 'gift'
   giftT: 0,           // time inside the gift scene
   giftSaid: false,
-  fedList: [],        // animals fed this round, in order: they walk in the parade
+  fedList: [],        // the animals that walk in the parade, in order
+  place: 'farm',      // 'farm' | 'village', see errands.js
+  wipe: null,         // the curtain between the two
 };
 
-// One live feeding request at a time: { animal, order, items: [{ food, n, got }], queue }.
+// One live request at a time: { animal, order, items: [{ food, n, got }], queue }.
+// An errand to the village has no animal: the loaded vehicle leaves by the road sign.
 // Taps line up in `queue` (food keys, 'deliver' at the end); the vehicle works through it.
 let request = null;
 
@@ -612,7 +624,7 @@ const animals = ANIMALS.map((def) => ({
 }));
 const ambient = AMBIENT.map((def) => ({ def, bounceT: rand(0, TAU) }));
 const spots = SPOTS.map((def) => ({
-  def, food: FOODS[def.food], bobT: rand(0, TAU), popT: 0,
+  def, food: thing(def.food), bobT: rand(0, TAU), popT: 0,
 }));
 
 // What is kept between visits. The vehicle carries on from the first version of the game.
@@ -622,7 +634,9 @@ const Save = {
     try { d = JSON.parse(localStorage.getItem('rf2_progress')); old = parseInt(localStorage.getItem('rf_vehicle'), 10); } catch (e) { /* private mode */ }
     const num = (v, top) => (Number.isInteger(v) && v >= 0 && v < top ? v : 0);
     d = d && typeof d === 'object' ? d : { vehicle: old };
-    return { level: num(d.level, 1e6), diff: num(d.diff, FarmPlan.TOP + 1), vehicle: num(d.vehicle, 1e6) };
+    // `v: 3`: the levels became easier and start from the first words again; level and vehicle stay.
+    const same = d.v === 3;
+    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, vehicle: num(d.vehicle, 1e6) };
   })(),
   store() { try { localStorage.setItem('rf2_progress', JSON.stringify(this.data)); } catch (e) { /* private mode */ } },
 };
@@ -633,7 +647,11 @@ const Garage = {
     const d = Save.data;
     d.vehicle++;
     d.level++;
-    d.diff = clamp(d.diff + (game.misses <= 3 ? 1 : game.misses > 9 ? -1 : 0), 0, FarmPlan.TOP);
+    // Two good rounds make it a step harder, one bad round a step easier.
+    d.good = game.misses <= 3 ? d.good + 1 : 0;
+    const step = game.misses > 8 ? -1 : d.good > 1 ? 1 : 0;
+    if (step) d.good = 0;
+    d.diff = clamp(d.diff + step, 0, FarmPlan.TOP);
     Save.store();
   },
 };
@@ -642,7 +660,7 @@ const helper = {
   kind: Garage.current(),
   fx: PX(DECOR.helperHome).x / worldW, fy: PX(DECOR.helperHome).y / worldH,
   target: null,        // { fx, fy } in fractions
-  speed: 250,          // logical px per second
+  speed: 330,          // logical px per second, faster with a letter or a present
   cargo: [],           // food keys on board, in order
   roll: 0,             // distance driven, turns the wheels
   honkT: 0, bobT: 0, dir: 1,
@@ -652,7 +670,7 @@ const helper = {
 // Feed animation: food flies from the vehicle into the animal.
 let feedAnim = null; // { animal, food, n, t }
 let hopBack = [];    // pieces that were too many, on their way home; `t` starts below zero
-let hops = [];       // pieces of food jumping from a bed into the vehicle: { food, x, y, t }
+let hops = [];       // pieces of food jumping from a bed into the vehicle: { key, x, y, t }
 
 const particles = [];  // hearts, sparkles
 const confetti = [];
@@ -680,6 +698,8 @@ function after(sec, fn) { pending.push({ at: game.time + sec, fn }); }
 function clearPending() { pending = []; }
 
 const animalByKey = (key) => animals.find((a) => a.def.key === key);
+// The beds that are on the farm right now.
+const liveSpots = () => spots.filter((s) => !s.def.extra || (request && request.items.some((i) => i.food === s.def.food)));
 const spotByFood = (key) => spots.find((s) => s.def.food === key);
 
 /* ============================== Particles ============================== */
@@ -736,8 +756,10 @@ function startRound() {
   game.golden = [];
   game.steps = plan.steps;
   game.finish = plan.finish;
-  game.fedList = [];
+  game.fedList = plan.march.map(animalByKey);
   hops = [];
+  trips = [];
+  flights = [];
   request = null;
   miniTask = null;
   season = SEASONS[level % SEASONS.length];
@@ -753,10 +775,10 @@ function startRound() {
 const babies = (i) => (Save.data.level > i ? 1 : 0) + (Save.data.level > i + ANIMALS.length ? 1 : 0);
 
 function nextStep() {
-  if (game.state !== 'playing' || request || miniTask) return;
+  if (game.state !== 'playing' || request || miniTask || village) return;
   const step = game.steps.shift();
   if (!step) startCelebration();
-  else if (step.type === 'order') startOrder(step);
+  else if (step.type === 'order' || step.type === 'errand') startOrder(step);
   else startTask(step);
 }
 
@@ -764,7 +786,7 @@ const MEMORY = 4.5; // seconds an order to remember stays open
 
 function startOrder(order) {
   request = {
-    animal: animalByKey(order.animal), order,
+    animal: order.animal ? animalByKey(order.animal) : null, order,
     items: order.items.map((i) => ({ ...i, got: 0 })),
     queue: [],
     pickT: 0,        // pause before the next piece jumps
@@ -775,11 +797,16 @@ function startOrder(order) {
     nextVoiceAt: 12, // when the order is said again
   };
   helper.cargo = [];
+  if (!request.animal) parkHelper();
   sayOrder({ queue: true });
 }
 
+// Where the loaded vehicle goes: to the animal, or to the sign by the road.
+const goalPos = () => (request.animal ? PX(request.animal.def.pos) : roadPos());
+
 // 'Зайчик хоче...' + 'три морквинки!' + 'два яблучка!'; sums are read only up to ten.
 function orderClips({ animal, order }) {
+  if (!animal) return order.say;
   const name = `${cap(animal.def.name)} хоче...`;
   if (order.kind === 'sum') {
     const [a, b] = order.text.split(' + ');
@@ -793,7 +820,7 @@ function orderClips({ animal, order }) {
 }
 
 function sayOrder(how) {
-  Voice.say(UA.order(request.animal.def, request.order), { ...how, clips: orderClips(request) });
+  Voice.say(UA.order(request.animal && request.animal.def, request.order), { ...how, clips: orderClips(request) });
 }
 
 function touchRequest() {
@@ -822,7 +849,7 @@ function onFoodTap(spot) {
   if (!item) {
     mistake();
     const it = `Це ${FOODS[key].name}!`, want = request.items.find((i) => i.got < i.n);
-    if (request.order.memory || !want) Voice.say(it, { force: true, clips: [it, 'Ой, спробуй ще!'] });
+    if (request.order.memory || !want || !FOODS[want.food]) Voice.say(it, { force: true, clips: [it, 'Ой, спробуй ще!'] });
     else Voice.say(`${it} А треба ${FOODS[want.food].acc}!`, { force: true, clips: [it, 'А треба...', FOODS[want.food].acc + '!'] });
     return;
   }
@@ -841,7 +868,7 @@ function onAnimalTap(an) {
   SFX.animal(an.def.key);
   if (!request || feedAnim) { maybeSayAnimal(an); return; }
   if (an !== request.animal) {
-    if (helper.cargo.length) Voice.say(`Натисни на ${request.animal.def.acc}!`, { force: true });
+    if (helper.cargo.length && request.animal) Voice.say(`Натисни на ${request.animal.def.acc}!`, { force: true });
     else maybeSayAnimal(an);
     return;
   }
@@ -869,7 +896,7 @@ function pickupFood() {
   request.pickT = 0.3;
   helper.cargo.push(key);
   helper.target = null;
-  hops.push({ food: FOODS[key], x: p.x / worldW, y: p.y / worldH, t: 0 });
+  hops.push({ key, x: p.x / worldW, y: p.y / worldH, t: 0 });
   SFX.pickup();
   spotPop(spotByFood(key));
   spawnSparkles(p.x, p.y, 8);
@@ -877,13 +904,13 @@ function pickupFood() {
   Letters.say([item.got + '!']);
 }
 
-// The vehicle is next to the animal: is it what was asked for?
+// The vehicle is next to the animal or by the road sign: is it what was asked for?
 function deliver() {
   request.queue.shift();
   helper.target = null;
   const over = request.items.filter((i) => i.got > i.n), under = request.items.filter((i) => i.got < i.n);
-  const p = PX(request.animal.def.pos), { kind } = request.order;
-  if (window.Stats && !request.noted && kind !== 'pair' && kind !== 'trio' && kind !== 'memory') {
+  const p = goalPos();
+  if (window.Stats && !request.noted && request.order.text) {
     Stats.answer('math', `${request.order.text} = ${request.items[0].n}`, !over.length && !under.length);
     request.noted = true;
   }
@@ -894,7 +921,7 @@ function deliver() {
       for (; i.got > i.n; i.got--) {
         helper.cargo.splice(helper.cargo.lastIndexOf(i.food), 1);
         const q = PX(spotByFood(i.food).def.pos);
-        hopBack.push({ food: FOODS[i.food], x: q.x / worldW, y: q.y / worldH, t: -0.15 * (i.got - i.n) });
+        hopBack.push({ key: i.food, x: q.x / worldW, y: q.y / worldH, t: -0.15 * (i.got - i.n) });
       }
     });
     Voice.say('Досить!', { force: true });
@@ -902,16 +929,16 @@ function deliver() {
   }
   if (under.length) {
     if (!over.length) mistake();
-    request.animal.jumpT = 0.45;
+    if (request.animal) request.animal.jumpT = 0.45;
     request.openT = MEMORY;
     request.queue = [];
     request.phaseT = 0;
     request.hintLevel = request.tries > 1 ? 2 : 1;
     spawnFloat('Ще!', p.x, p.y - 60, 60);
-    const line = `Натисни на ${FOODS[under[0].food].acc}!`;
-    Voice.say(`Ще! ${line}`, { queue: !!over.length, force: !over.length, clips: ['Ще!', line] });
+    const food = FOODS[under[0].food], line = food ? `Натисни на ${food.acc}!` : '';
+    Voice.say(`Ще! ${line}`, { queue: !!over.length, force: !over.length, clips: line ? ['Ще!', line] : ['Ще!'] });
   } else if (!over.length) {
-    startFeeding();
+    if (request.animal) startFeeding(); else goToVillage({ ...request.order, clean: !request.tries });
   }
 }
 
@@ -923,22 +950,25 @@ function startFeeding() {
 
 const FEED_FLY = 0.55, FEED_GAP = 0.14;
 
-function finishFeeding() {
-  const an = request.animal, p = PX(an.def.pos), clean = !request.tries;
-  an.fedT = 1.4;
+// One more heart on top, a golden one when nothing went wrong. Is it the third golden one in a row?
+function giveHeart(clean) {
   game.golden[game.fed] = clean;
   game.fed++;
   game.hudPop = 0.45;
+  SFX.countDing(game.fed);
+  return clean && game.fed >= 3 && game.golden.slice(game.fed - 3, game.fed).every(Boolean) && !game.golden[game.fed - 4];
+}
+
+function finishFeeding() {
+  const an = request.animal, p = PX(an.def.pos), clean = !request.tries;
+  an.fedT = 1.4;
   lastFedKey = an.def.key;
-  game.fedList.push(an);
   if (window.Stats) Stats.used(an.def.name);
   SFX.deliver();
   SFX.munch();
-  SFX.countDing(game.fed);
   spawnHearts(p.x, p.y - 30, 7);
   spawnSparkles(p.x, p.y, clean ? 20 : 10);
-  const three = clean && game.fed >= 3 && game.golden.slice(game.fed - 3, game.fed).every(Boolean) && !game.golden[game.fed - 4];
-  Voice.say(three ? 'Вау! Три підряд!' : pick(UA.fed), { force: true });
+  Voice.say(giveHeart(clean) ? 'Вау! Три підряд!' : pick(UA.fed), { force: true });
   feedAnim = null;
   request = null;
   after(2, nextStep);
@@ -950,29 +980,39 @@ const HELP_AFTER = 14; // seconds without a good answer until the right thing gl
 
 // Beds for the signs, far enough apart for them not to cover each other.
 function signPlaces(n) {
+  const beds = spots.filter((s) => !s.def.extra);
   let best = [];
   for (let k = 0; k < 40 && best.length < n; k++) {
     const got = [];
-    for (const s of shuffle(spots)) {
+    for (const s of shuffle(beds)) {
       const p = PX(s.def.pos);
       if (got.length < n && got.every((q) => { const r = PX(q.def.pos); return Math.abs(p.x - r.x) > 96 || Math.abs(p.y - r.y) > 112; })) got.push(s);
     }
     if (got.length > best.length) best = got;
   }
-  return best.concat(shuffle(spots.filter((s) => !best.includes(s)))).slice(0, n);
+  return best.concat(shuffle(beds.filter((s) => !best.includes(s)))).slice(0, n);
 }
 
 function startTask(step) {
-  const t = miniTask = { ...step, t: 0, i: 0, asked: 0, noted: false };
+  const t = miniTask = { ...step, t: 0, i: 0, landed: 0, asked: 0, noted: false };
   let chars = null;
   if (t.type === 'signs') chars = shuffle([t.v, ...t.wrong.slice(0, Save.data.diff < 2 ? 2 : 3)]);
   else if (t.type === 'word') chars = t.signs;
   if (chars) {
     const places = signPlaces(chars.length);
-    t.signs = chars.map((ch, i) => ({ ch, spot: places[i], wobT: 0, used: false }));
+    t.signs = chars.map((ch, i) => ({ ch, spot: places[i], wobT: 0, taken: false, used: false }));
   }
-  if (t.type === 'share') t.given = Object.fromEntries(t.animals.map((k) => [k, 0]));
+  if (t.type === 'share') fillShare();
+  if (t.type === 'hide' || t.type === 'baby') parkHelper();
   askTask(true);
+}
+
+// Everything to be shared out lies in the vehicle.
+function fillShare() {
+  const t = miniTask;
+  t.given = Object.fromEntries(t.animals.map((k) => [k, 0]));
+  helper.cargo = Array(t.total).fill(t.food);
+  moveHelperTo(PX(DECOR.helperHome));
 }
 
 function askTask(force) {
@@ -983,10 +1023,20 @@ function askTask(force) {
     word: 'Склади слово!',
     pattern: 'Що далі?',
     share: 'Поділи порівну!',
+    hide: t.title,
+    baby: 'Хто там? Відвези малюка до мами!',
     lineup: t.down ? 'Від більшого до меншого!' : 'Від меншого до більшого!',
   }[t.type];
-  Voice.say(line, { force, clips: t.say || { pattern: ['Далі йде...'], share: ['Тваринки хочуть гостинців!'], lineup: ['Порахуймо тваринок!'] }[t.type] });
+  if (t.type === 'baby') { SFX.animal(t.animal); Voice.say(line, { force, clips: [WHO_SAID[t.animal], 'Відвези малюка до мами!'] }); return; }
+  if (t.type === 'hide' && t.found) { bubble('Відвези песикові!'); return; }
+  if (t.type === 'hide') { Voice.say(line, { force, clips: t.asked ? t.ask : t.say }); if (!t.asked) Letters.queue(t.ask); return; }
+  Voice.say(line, { force, clips: t.say || { pattern: ['Далі йде...'], share: ['Поділи порівну!|Тваринки хочуть гостинців!'], lineup: [(t.down ? 'Від більшого до меншого!' : 'Від меншого до більшого!') + '|Порахуймо тваринок!'] }[t.type] });
 }
+
+const WHO_SAID = {
+  rabbit: 'Хто сказав стриб-стриб?', cow: 'Хто сказав му-у?', sheep: 'Хто сказав бе-е?',
+  chicken: 'Хто сказав ко-ко-ко?', pig: 'Хто сказав хрю-хрю?', goat: 'Хто сказав ме-е?',
+};
 
 // The animals speak one after another; the child listens and repeats.
 function playEcho() {
@@ -1003,7 +1053,7 @@ function playEcho() {
     SFX.animal(key);
     spawnFloat('🎵', p.x, p.y - 60, 46);
   }));
-  after(0.7 + t.list.length * 0.85, () => { t.busy = false; t.t = 0; if (miniTask === t) Voice.say('А тепер ти!', { clips: ['А тепер...'] }); });
+  after(0.7 + t.list.length * 0.85, () => { t.busy = false; t.t = 0; if (miniTask === t) Voice.say('А тепер ти!', { clips: ['А тепер ти!|А тепер...'] }); });
 }
 
 // The next right answer: { sign } or { animal } or { food }.
@@ -1014,6 +1064,8 @@ function taskWant() {
     case 'word': return { sign: t.word[0][t.i] };
     case 'echo': return { animal: t.list[t.i] };
     case 'pattern': return { food: t.list[t.shown + t.i] };
+    case 'hide': return t.found ? { guest: true } : { food: t.flags.find((f) => f.n === t.v).food };
+    case 'baby': return { animal: t.animal };
     case 'lineup': return { animal: t.labels.find((l) => l.n === t.order[t.i]).animal };
     default: return { animal: t.animals.reduce((a, b) => (t.given[b] < t.given[a] ? b : a)) };
   }
@@ -1050,7 +1102,8 @@ const spokenNumber = (v) => (+v <= 10 ? [v + '!'] : []);
 function signTap(x, y) {
   const t = miniTask;
   if (!t.signs) return false;
-  const sign = nearest(t.signs.filter((s) => !s.used), signPos, x, y, 62);
+  if (t.busy) return false;
+  const sign = nearest(t.signs.filter((s) => !s.taken), signPos, x, y, 62);
   if (!sign) return false;
   const p = signPos(sign), want = taskWant().sign, letter = t.type === 'word' || t.kind === 'letter';
   const clip = letter ? [sign.ch] : spokenNumber(sign.ch);
@@ -1062,15 +1115,18 @@ function signTap(x, y) {
     Letters.say([...clip, 'Ой, спробуй ще!']);
     return true;
   }
+  // The vehicle takes the sign like any other cargo and drives it to its place on the board.
   rightStep(p.x, p.y, sign.ch);
+  Letters.say(clip);
+  sign.taken = true;
+  drive(() => signPos(sign), () => { sign.used = true; loadPiece('sign:' + sign.ch, signPos(sign)); });
   if (t.type === 'word') {
-    sign.used = true;
-    if (t.i < t.word[0].length) { Letters.say(clip); return true; }
-    burstConfetti();
-    endTask(...clip, FarmPlan.wordKey(t.word));
+    if (t.i === t.word[0].length) haulToBoard(t, 0, () => { burstConfetti(); endTask(...(FarmPlan.wordKey(t.word) ? [FarmPlan.wordKey(t.word)] : [])); });
   } else {
-    endTask(...(t.word ? [...clip, FarmPlan.wordKey(t.word)] : clip));
-    if (t.done) bubble(t.done);
+    haulToBoard(t, t.now || 0, () => {
+      endTask(...(t.word && FarmPlan.wordKey(t.word) ? [FarmPlan.wordKey(t.word)] : clip));
+      if (t.done) bubble(t.done);
+    });
   }
   return true;
 }
@@ -1092,6 +1148,8 @@ function taskAnimalTap(an) {
       t.busy = true;
       after(1.9, () => { t.busy = false; if (miniTask === t) playEcho(); });
     }
+  } else if (t.type === 'baby') {
+    babyAnimalTap(an);
   } else if (t.type === 'lineup') {
     const mine = t.labels.find((l) => l.animal === key);
     if (!mine || t.order.indexOf(mine.n) < t.i) return;
@@ -1109,6 +1167,8 @@ function taskAnimalTap(an) {
     endTask('Усі цифри на місці!');
   } else if (t.type === 'share' && t.animals.includes(key) && !t.busy) {
     t.given[key]++;
+    helper.cargo.pop();
+    fly(t.food, cargoPos(), { x: p.x, y: p.y - 70 }, 0);
     t.t = 0;
     SFX.pickup();
     const left = t.total - t.animals.reduce((s, k) => s + t.given[k], 0);
@@ -1125,7 +1185,7 @@ function taskAnimalTap(an) {
       game.misses++;
       SFX.wrong();
       Voice.say('Майже! Спробуй ще раз!', { force: true });
-      after(1.8, () => { t.animals.forEach((k) => { t.given[k] = 0; }); t.busy = false; });
+      after(1.8, () => { if (miniTask === t) { fillShare(); t.busy = false; } });
     }
   }
 }
@@ -1133,7 +1193,8 @@ function taskAnimalTap(an) {
 function taskFoodTap(spot) {
   const t = miniTask, p = PX(spot.def.pos);
   spotPop(spot);
-  if (t.type !== 'pattern') return;
+  if (t.type === 'hide') { hideSpotTap(spot); return; }
+  if (t.type !== 'pattern' || t.busy) return;
   if (spot.def.food !== taskWant().food) {
     game.misses++;
     SFX.wrong();
@@ -1141,7 +1202,8 @@ function taskFoodTap(spot) {
     return;
   }
   rightStep(p.x, p.y);
-  if (t.shown + t.i === t.list.length) endTask();
+  drive(() => PX(spot.def.pos), () => loadPiece(spot.def.food, PX(spot.def.pos)));
+  if (t.shown + t.i === t.list.length) haulToBoard(t, t.shown, () => endTask());
   else Letters.say(['Далі йде...']);
 }
 
@@ -1159,6 +1221,8 @@ function startCelebration() {
   miniTask = null;
   feedAnim = null;
   hops = [];
+  trips = [];
+  flights = [];
   helper.target = null;
   helper.cargo = [];
   game.state = 'celebration';
@@ -1177,8 +1241,8 @@ function startCelebration() {
   animals.forEach((a) => { a.fedT = 0; a.jumpT = 0; });
 }
 
-// The parade is counted in a new way every time: by twos, from six, backwards.
-const COUNTS = [[2, 4, 6, 8, 10], [6, 7, 8, 9, 10], [10, 9, 8, 7, 6], [1, 3, 5, 7, 9]];
+// The parade is counted in a new way every time: from one, backwards, from six, by twos.
+const COUNTS = [[1, 2, 3, 4, 5], [5, 4, 3, 2, 1], [6, 7, 8, 9, 10], [2, 4, 6, 8, 10]];
 const paradeNumber = (i) => COUNTS[Save.data.level % COUNTS.length][i];
 
 let paradeFrom = { fx: 0.5, fy: 0.6 };
@@ -1323,7 +1387,7 @@ function nearest(list, posOf, x, y, r) {
 }
 const hitAnimal = (x, y) => nearest(animals, animalPos, x, y, 62);
 const hitAmbient = (x, y) => nearest(ambient, (a) => PX(a.def.pos), x, y, 56);
-const hitSpot = (x, y) => nearest(spots, (s) => PX(s.def.pos), x, y, 72);
+const hitSpot = (x, y) => nearest(liveSpots(), (s) => PX(s.def.pos), x, y, 72);
 
 const onVehicle = (x, y) => { const p = helperPos(); return Math.abs(x - p.x) < 58 && Math.abs(y - p.y + 4) < 40; };
 // The vehicle often stands right beside an animal or a bed. It honks only when the
@@ -1332,7 +1396,7 @@ function vehicleTap(x, y) {
   if (!onVehicle(x, y)) return false;
   const v = helperPos(), d = dist(x, y, v.x, v.y);
   const closer = (o) => { const p = PX(o.def.pos), e = dist(x, y, p.x, p.y); return e < 34 || (e < 72 && e <= d); };
-  if (animals.some(closer) || spots.some(closer) || ambient.some(closer)) return false;
+  if (animals.some(closer) || liveSpots().some(closer) || ambient.some(closer)) return false;
   honk();
   return true;
 }
@@ -1348,7 +1412,11 @@ function onTap(x, y) {
     celebrationTap(x, y);
     return;
   }
+  if (game.wipe) return;
+  if (village) { villageTap(x, y); return; }
   if (miniTask && signTap(x, y)) return;
+  if (request && !request.animal && dist(x, y, roadPos().x, roadPos().y) < 56) { roadTap(); return; }
+  if (guestOn() && dist(x, y, yardPos().x, yardPos().y) < 56) { guestTap(); return; }
   if (vehicleTap(x, y)) return;
   const an = hitAnimal(x, y);
   if (an) { onAnimalTap(an); return; }
@@ -1374,7 +1442,7 @@ function onTap(x, y) {
     return;
   }
   // Plain ground: the vehicle strolls there. No penalty, ever.
-  if (feedAnim) return;
+  if (feedAnim || trips.length) return;
   SFX.tap();
   if (request) request.queue = [];
   moveHelperTo({ x, y });
@@ -1397,11 +1465,12 @@ const KEYMAP = {
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if ((e.code === 'Space' || e.code === 'Enter') && game.state === 'playing') { // the same as a tap on what is next to the vehicle
-    const p = helperPos(), o = nearest([...animals, ...spots], (q) => PX(q.def.pos), p.x, p.y, 120);
+    const p = helperPos(), o = nearest([...animals, ...liveSpots()], (q) => PX(q.def.pos), p.x, p.y, 120);
     if (o) { const q = PX(o.def.pos); onTap(q.x, q.y); }
     e.preventDefault();
     return;
   }
+  if (village || game.wipe) return;
   const dir = KEYMAP[e.code];
   if (dir) { helper.keys[dir] = true; helper.target = null; if (request) request.queue = []; e.preventDefault(); }
 });
@@ -1416,9 +1485,10 @@ window.addEventListener('keyup', (e) => {
 
 // Where the current errand leads, in today's screen layout (null when strolling).
 function errandPos() {
+  if (trips.length) return trips[0].at();
   if (!request || feedAnim || !request.queue.length) return null;
   const next = request.queue[0];
-  return PX(next === 'deliver' ? request.animal.def.pos : spotByFood(next).def.pos);
+  return next === 'deliver' ? goalPos() : PX(spotByFood(next).def.pos);
 }
 
 function updateHelper(dt) {
@@ -1443,7 +1513,7 @@ function updateHelper(dt) {
     if (d < 5) {
       helper.target = null;
     } else {
-      const step = Math.min(helper.speed * dt, d);
+      const step = Math.min(helper.speed * (trips.length ? 1.35 : 1) * dt, d);
       vx = ((tx - hp.x) / d) * (step / dt);
       vy = ((ty - hp.y) / d) * (step / dt);
     }
@@ -1460,6 +1530,11 @@ function updateHelper(dt) {
   }
 
   // Work through the queue: a piece from this bed, a piece from that one, then the animal.
+  if (trips.length) {
+    const { at, rx, ry, act } = trips[0];
+    if (near(helperPos(), at(), rx, ry)) { trips.shift(); helper.target = null; act(); }
+    return;
+  }
   if (!request || feedAnim) return;
   request.pickT = Math.max(0, request.pickT - dt);
   const next = request.queue[0], goal = errandPos();
@@ -1476,7 +1551,7 @@ function updateHints(dt) {
   if (request.phaseT >= request.nextVoiceAt) {
     request.nextVoiceAt += request.nextVoiceAt < 40 ? 16 : 60; // a child who walked away is not nagged
     request.openT = MEMORY;
-    if (helper.cargo.length && request.items.every((i) => i.got === i.n)) Voice.say(`Натисни на ${request.animal.def.acc}!`);
+    if (request.animal && helper.cargo.length && request.items.every((i) => i.got === i.n)) Voice.say(`Натисни на ${request.animal.def.acc}!`);
     else sayOrder();
   }
 }
@@ -1485,6 +1560,8 @@ function updateMiniTask(dt) {
   const t = miniTask;
   if (!t) return;
   if (t.signs) t.signs.forEach((s) => { s.wobT = Math.max(0, s.wobT - dt); });
+  t.jumpT = Math.max(0, (t.jumpT || 0) - dt);
+  if (t.wob) for (const n in t.wob) t.wob[n] = Math.max(0, t.wob[n] - dt);
   if (t.busy) return;
   t.t += dt;
   if (t.t > 10 + t.asked * 14 && t.asked < 3) { t.asked++; askTask(false); }
@@ -1554,6 +1631,8 @@ function update(dt) {
 
   updateAmbience(dt);
   updateParticles(dt);
+  updateFlights(dt);
+  updateWipe(dt);
 
   if (game.state === 'celebration') {
     if (game.scene === 'gift') {
@@ -1569,6 +1648,7 @@ function update(dt) {
   }
 
   updateHelper(dt);
+  if (village) { updateVillage(dt); return; }
   updateHints(dt);
   updateMiniTask(dt);
 
@@ -1578,7 +1658,7 @@ function update(dt) {
   }
 
   // Watchdog: the game must never silently stall between phases.
-  if (!request && !miniTask && !feedAnim && pending.length === 0) after(1, nextStep);
+  if (!request && !miniTask && !feedAnim && !game.wipe && pending.length === 0) after(1, nextStep);
 }
 
 /* ============================== Drawing helpers ============================== */
@@ -1889,6 +1969,17 @@ function drawSpot(spot) {
     ctx.fillStyle = '#d4a02f';
     ctx.beginPath(); ctx.arc(-18, 12, 20, Math.PI, 0); ctx.fill();
     drawEmoji(spot.food.emoji, 0, bob - 18, 36, 0, pop);
+  } else if (st === 'flowers') {
+    ctx.fillStyle = 'rgba(76, 150, 60, 0.7)';
+    ctx.beginPath(); ctx.ellipse(0, 6, 66, 32, 0, 0, TAU); ctx.fill();
+    [[-38, 2], [-14, -10], [12, 0], [38, -8], [-20, 16], [28, 16]].forEach(([x, y], i) => drawEmoji(spot.food.emoji, x, y + bob * (i % 2 ? 1 : -1) - 6, 34, 0, pop));
+  } else if (st === 'pile') {
+    drawShadow(0, 24, 54);
+    [[-24, 6], [24, 6], [0, -24]].forEach(([x, y]) => drawEmoji(spot.food.emoji, x, y, 46, 0, pop));
+  } else if (st === 'tools') { // lie in front of the barn
+    ctx.fillStyle = '#c08038';
+    rr(-46, 16, 92, 34, 8); ctx.fill();
+    ['🔧', '🔨', '🔧'].forEach((e, i) => drawEmoji(e, (i - 1) * 28, 14 + (i === 1 ? -bob : bob), 38, 0, pop));
   } else if (st === 'tree') {
     ctx.fillStyle = '#7a4f24';
     rr(-8, 8, 16, 44, 6); ctx.fill();
@@ -2009,13 +2100,13 @@ function drawCargo(x, y, foods) {
   let k = 0;
   for (let row = 0; k < foods.length; row++) {
     const n = Math.min(foods.length - k, Math.max(1, 4 - row));
-    for (let i = 0; i < n; i++, k++) drawEmoji(FOODS[foods[k]].emoji, x + (i - (n - 1) / 2) * gap, y + (few ? 0 : 6) - row * 26, size);
+    for (let i = 0; i < n; i++, k++) drawPiece(foods[k], x + (i - (n - 1) / 2) * gap, y + (few ? 0 : 6) - row * 26, size);
   }
 }
 
 // What is on board, in numbers, under the vehicle.
 function drawLoad(p) {
-  const keys = [...new Set(helper.cargo)];
+  const keys = [...new Set(helper.cargo)].filter((k) => !/:|ball|bone/.test(k)); // a letter or a toy is not counted
   if (!keys.length) return;
   const w = keys.length * 58 + 12, x = clamp(p.x, w / 2 + 6, worldW - w / 2 - 6), y = Math.min(p.y + 52, worldH - 22);
   ctx.fillStyle = 'rgba(43, 45, 66, 0.82)';
@@ -2023,7 +2114,7 @@ function drawLoad(p) {
   keys.forEach((key, i) => {
     const cx = x + (i - (keys.length - 1) / 2) * 58;
     label(String(foodCount(helper.cargo, key)), cx - 13, y + 1, 28, '#fff');
-    drawEmoji(FOODS[key].emoji, cx + 12, y, 24);
+    drawPiece(key, cx + 12, y, 24);
   });
 }
 
@@ -2076,7 +2167,7 @@ function drawHelper() {
 function drawHops() {
   for (const h of hops) {
     const p = helperPos(), k = h.t / 0.35;
-    drawEmoji(h.food.emoji, lerp(h.x * worldW, p.x, k), lerp(h.y * worldH, p.y - 24, k) - Math.sin(k * Math.PI) * 50, 34);
+    drawPiece(h.key, lerp(h.x * worldW, p.x, k), lerp(h.y * worldH, p.y - 24, k) - Math.sin(k * Math.PI) * 50, 34);
   }
 }
 
@@ -2155,7 +2246,7 @@ function drawGift() {
 function drawPathHint() {
   if (!request || feedAnim || request.hintLevel < 2 || request.queue.length) return;
   const from = helperPos(), want = request.items.find((i) => i.got < i.n);
-  const to = PX(want ? spotByFood(want.food).def.pos : request.animal.def.pos);
+  const to = want ? PX(spotByFood(want.food).def.pos) : goalPos();
   ctx.save();
   ctx.strokeStyle = 'rgba(255,255,255,0.85)';
   ctx.lineWidth = 6;
@@ -2186,7 +2277,7 @@ function drawHopBack() {
   for (const h of hopBack) {
     if (h.t < 0) continue;
     const p = helperPos(), k = h.t / 0.6;
-    drawEmoji(h.food.emoji, lerp(p.x, h.x * worldW, k), lerp(p.y - 24, h.y * worldH, k) - Math.sin(k * Math.PI) * 70, 34, k * 6);
+    drawPiece(h.key, lerp(p.x, h.x * worldW, k), lerp(p.y - 24, h.y * worldH, k) - Math.sin(k * Math.PI) * 70, 34, k * 6);
   }
 }
 
@@ -2278,10 +2369,10 @@ function drawTask() {
 }
 
 function drawSign(s) {
-  const p = signPos(s), glow = miniTask.t > HELP_AFTER && !s.used && s.ch === taskWant().sign;
+  if (s.used) return;
+  const p = signPos(s), glow = miniTask.t > HELP_AFTER && !s.taken && s.ch === taskWant().sign;
   if (glow) drawGlow(p.x, p.y, 110, 1);
   ctx.save();
-  ctx.globalAlpha = s.used ? 0.25 : 1;
   ctx.translate(p.x, p.y);
   ctx.rotate(Math.sin(s.wobT * 30) * s.wobT * 0.3);
   if (glow) { const k = 1 + Math.sin(game.time * 6) * 0.06; ctx.scale(k, k); }
@@ -2297,13 +2388,14 @@ function drawSign(s) {
 // The card on top, in place of the hearts: the puzzle itself.
 function drawCard() {
   const t = miniTask, cells = [], cx = worldW / 2;
-  // A cell: { e: emoji } or { s: text, now, done }; `w` is its width.
   const slots = (list, now, w) => list.forEach((s, i) => cells.push({ s, now: i === now, slot: true, w }));
-  if (t.type === 'signs' && t.text) cells.push({ s: t.text, w: 0 });
-  else if (t.type === 'signs') { if (t.pic) cells.push({ e: t.pic, w: 56 }); slots(t.slots, t.now, t.pic ? 46 : 58); }
-  else if (t.type === 'word') { cells.push({ e: t.word[1], w: 56 }); slots(t.word[0].split('').map((c, i) => (i < t.i ? c : '')), t.i, 46); }
+  if (t.type === 'signs' && t.text) cells.push({ s: t.busy && t.landed ? t.done : t.text });
+  else if (t.type === 'signs') { if (t.pic) cells.push({ e: t.pic, w: 56 }); slots(t.landed ? t.slots.map((c, i) => (i === t.now ? t.v : c)) : t.slots, t.landed ? -1 : t.now, t.pic ? 46 : 58); }
+  else if (t.type === 'word') { cells.push({ e: t.word[1], w: 56 }); slots(t.word[0].split('').map((c, i) => (i < t.i ? c : '')), t.i, 46); cells.forEach((c, i) => { c.faint = i > t.landed; }); }
+  else if (t.type === 'hide') { if (t.found) return; cells.push({ key: t.toy, w: 52 }, { s: t.text + ' = ' }, { e: '🚩', w: 50 }); }
+  else if (t.type === 'baby') return;
   else if (t.type === 'echo') { cells.push({ e: t.busy ? '👂' : '👆', w: 56 }); slots(t.list.map((k, i) => (i < t.i ? animalByKey(k).def.emoji : '')), t.i, t.list.length > 4 ? 43 : 50); }
-  else if (t.type === 'pattern') t.list.forEach((k, i) => cells.push(i < t.shown + t.i ? { e: FOODS[k].emoji, w: 40 } : { s: '', slot: true, now: i === t.shown + t.i, w: 44 }));
+  else if (t.type === 'pattern') t.list.forEach((k, i) => cells.push(i < t.shown + t.landed ? { e: FOODS[k].emoji, w: 40, at: i } : { s: '', slot: true, now: i === t.shown + t.landed, w: 44, at: i }));
   else if (t.type === 'lineup') slots(t.order.map((n, i) => (i < t.i ? String(n) : '')), t.i, 58);
   else {
     const left = t.total - t.animals.reduce((s, k) => s + t.given[k], 0), cols = Math.ceil(t.total / 2);
@@ -2312,39 +2404,58 @@ function drawCard() {
     for (let i = 0; i < left; i++) drawEmoji(FOODS[t.food].emoji, cx + (i % cols - (cols - 1) / 2) * 34, 28 + Math.floor(i / cols) * 36, 32);
     return;
   }
-  let size = 48;
-  if (!cells[0].w) {
-    ctx.font = '900 48px ui-rounded, system-ui';
-    cells[0].w = ctx.measureText(t.text).width;
-    if (cells[0].w > 310) { size *= 310 / cells[0].w; cells[0].w = 310; }
-  }
-  const w = cells.reduce((s, c) => s + c.w, 0) + 28;
+  t.slotX = paintCard(cells);
+}
+
+// The board on two posts. A cell: { e: emoji }, { key: cargo } or { s: text, slot, now, faint }; `w` is its width.
+// Returns the middles of the slots.
+function paintCard(cells) {
+  const t = miniTask || {}, slotX = [], wide = worldW - 160;
+  ctx.font = '900 46px ui-rounded, system-ui';
+  cells.forEach((c) => { c.w = c.w || ctx.measureText(c.s).width + 6; });
+  const w = cells.reduce((s, c) => s + c.w, 0) + 28, k = Math.min(1, wide / w);
+  ctx.save();
+  ctx.translate(worldW / 2, 0);
+  ctx.fillStyle = '#8a5a2b';
+  for (const x of [-1, 1]) { rr(x * (w * k / 2 - 26) - 5, 60, 10, 56, 4); ctx.fill(); }
+  ctx.translate(0, 44 * (1 - k));
+  ctx.scale(k, k);
   ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 5;
-  rr(cx - w / 2, 6, w, 76, 20); ctx.fill(); ctx.stroke();
-  let x = cx - w / 2 + 14;
+  rr(-w / 2, 6, w, 76, 20); ctx.fill(); ctx.stroke();
+  let x = -w / 2 + 14;
   cells.forEach((c, i) => {
     const mid = x + c.w / 2;
     x += c.w;
+    if (c.slot || c.at !== undefined) slotX.push(worldW / 2 + mid * k);
+    if (c.key) { drawPiece(c.key, mid, 44, 42); return; }
     if (c.e) { drawEmoji(c.e, mid, 44, Math.min(42, c.w - 6)); return; }
     if (c.slot) {
       // In a line-up the slots themselves grow, or shrink, like the numbers.
       const n = t.type === 'lineup' ? (t.down ? t.order.length - 1 - i : i) : 4, h = 34 + n * 5;
-      ctx.fillStyle = c.now ? '#fff0b8' : c.s ? '#eaf7ea' : '#eef0f4';
+      ctx.fillStyle = c.now ? '#fff0b8' : c.s && !c.faint ? '#eaf7ea' : '#eef0f4';
       rr(mid - c.w / 2 + 3, 73 - h, c.w - 6, h, 10); ctx.fill();
       if (c.now) { ctx.strokeStyle = '#ff8c1a'; ctx.lineWidth = 3.5; ctx.stroke(); }
       if (c.now) label('?', mid, 75 - h / 2, 30, '#ff8c1a');
       else if (c.s && t.type === 'echo') drawEmoji(c.s, mid, 46, 34);
-      else if (c.s) label(c.s, mid, 75 - h / 2, 34);
+      else if (c.s) label(c.s, mid, 75 - h / 2, 34, c.faint ? '#b4b9c6' : undefined);
       return;
     }
-    label(c.s, mid, 46, size);
+    label(c.s, mid, 46, 46);
   });
+  ctx.restore();
+  return slotX;
 }
 
 /* ============================== Render ============================== */
 
 function render() {
   ctx.clearRect(0, 0, worldW, worldH);
+  if (village) {
+    drawVillage();
+    drawFloats();
+    drawWipe();
+    return;
+  }
   drawBackground();
   drawPond();
   drawClouds();
@@ -2353,7 +2464,9 @@ function render() {
   drawFlowers();
   drawBuilding('coop');
   drawBuilding('barn');
-  for (const s of spots) drawSpot(s);
+  for (const s of liveSpots()) drawSpot(s);
+  if (miniTask && miniTask.type === 'hide' && !miniTask.found) miniTask.flags.forEach(drawFlag);
+  if (request && !request.animal) drawRoadSign();
   drawPathHint();
 
   // Painter's order: things lower on screen draw on top.
@@ -2361,13 +2474,15 @@ function render() {
     ...animals.map((a) => ({ y: animalPos(a).y, fn: () => drawAnimal(a) })),
     ...ambient.map((a) => ({ y: PX(a.def.pos).y, fn: () => drawAmbient(a) })),
     { y: helperPos().y, fn: drawHelper },
+    ...(guestOn() ? [{ y: yardPos().y, fn: drawGuest }] : []),
   ].sort((a, b) => a.y - b.y);
   for (const d of drawList) d.fn();
 
-  if (request && !feedAnim) drawThoughtBubble(request);
+  if (request && request.animal && !feedAnim) drawThoughtBubble(request);
   if (miniTask) drawTask();
   drawFeedAnim();
   drawHops();
+  if (!miniTask || !miniTask.busy) drawFlights(); // those to the board fly over it
   drawHopBack();
   drawButterflies();
   drawWeather();
@@ -2377,7 +2492,10 @@ function render() {
   drawFloats();
 
   if (miniTask) drawCard();
-  else if (game.state !== 'title' && !gift) drawHUD();
+  if (request && !request.animal) drawErrandCard();
+  else if (!miniTask && game.state !== 'title' && !gift) drawHUD();
+  if (miniTask && miniTask.busy) drawFlights();
+  drawWipe();
 }
 
 /* ============================== Main loop & boot ============================== */
@@ -2457,11 +2575,13 @@ window.RF = {
   get state() {
     return {
       state: game.state, fed: game.fed, level: Save.data.level, diff: Save.data.diff, finish: game.finish, misses: game.misses,
-      request: request ? { animal: request.animal.def.key, kind: request.order.kind, text: request.order.text,
+      place: game.place,
+      village: village ? { kind: village.e.kind, busy: village.busy, stop: village.i, stops: village.e.stops.length } : null,
+      request: request ? { animal: request.animal && request.animal.def.key, kind: request.order.kind, text: request.order.text,
         items: request.items.map((i) => ({ ...i })), queue: request.queue.slice() } : null,
       scene: game.state === 'celebration' ? game.scene : null,
       vehicle: helper.kind.key, cargo: helper.cargo.slice(),
-      task: miniTask ? { type: miniTask.type, want: taskWant() } : null,
+      task: miniTask ? { type: miniTask.type, busy: !!miniTask.busy, landed: miniTask.landed } : null,
       muted,
       errors: RF_ERRORS.slice(),
       spoken: Voice.log.slice(-10),
@@ -2481,6 +2601,16 @@ window.RF = {
     const g = miniTask && miniTask.signs && miniTask.signs.find((q) => q.ch === ch && !q.used);
     if (g) { const p = signPos(g); onTap(p.x, p.y); }
     return !!g;
+  },
+  // Where the next right tap goes, in fractions of the screen; null while the game is busy.
+  get want() { const p = wantedPoint(); return p && { fx: p.x / worldW, fy: p.y / worldH }; },
+  // Start a certain step now: RF.start('errand', 'market', 2).
+  start(type, kind, diff = 0, turn = 0) {
+    const P = FarmPlan, d = diff, any = Math.random;
+    clearPending(); request = null; miniTask = null; village = null; trips = []; flights = []; helper.cargo = []; game.place = 'farm'; game.wipe = null;
+    game.steps.unshift(type === 'errand' ? P.errand(kind, d, turn, any) : type === 'order' ? P.order(kind, 'pig', d, any) : type === 'echo' ? P.echo(3, any)
+      : type === 'lineup' ? P.lineup(game.fedList.map((a) => a.def.key), d, any) : type === 'baby' ? P.baby(any) : type === 'hide' ? P.hide(d, turn, any) : P[type](d, any));
+    nextStep();
   },
   step(ms) {
     const n = Math.max(1, Math.round(ms / 16.7));

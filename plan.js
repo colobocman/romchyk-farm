@@ -17,13 +17,20 @@
   };
   Plan.FOODS = ['carrot', 'pumpkin', 'cabbage', 'corn', 'hay', 'potato', 'apple'];
 
-  /* word, picture, recording (when it is not «Слово!») */
+  /* A recording 'А!|Б!' is the first of the two that exists (some are still to be recorded).
+   * word, picture, recording (when it is not «Слово!»; '' means there is none).
+   * The first ones are the closest to a child; the list opens up as `diff` grows. */
   Plan.WORDS = [
-    ['СОВА', '🦉'], ['ВОВК', '🐺'], ['ВОДА', '💧'], ['ЗИМА', '❄️'], ['СЛОН', '🐘'], ['ГОРИ', '⛰️', 'Гори'], ['ДЖИП', '🚙', 'Джип'],
-    ['КАВУН', '🍉'], ['ЛИМОН', '🍋'], ['ПЕСИК', '🐶', 'Песик'], ['КОТИК', '🐱', 'Котик'], ['ПОТЯГ', '🚂', 'Потяг'], ['ЛІТАК', '✈️'], ['ТАКСІ', '🚕', 'Таксі'],
-    ['КОРОВА', '🐮'], ['ДЕРЕВО', '🌳'], ['ЗАЙЧИК', '🐰', 'Зайчик'], ['РАКЕТА', '🚀'],
+    ['МАМА', '👩'], ['ТАТО', '👨'], ['БАБА', '👵'], ['РОМЧИК', '👦', ''],
+    ['КІТ', '🐱'], ['ПЕС', '🐶'], ['ДІМ', '🏠'], ['СИР', '🧀'], ['ЛЕВ', '🦁'],
+    ['НІС', '👃'], ['СОВА', '🦉'], ['СЛОН', '🐘'], ['ЛИС', '🦊'], ['РИБА', '🐟'], ['ЖУК', '🐞'],
+    ['ВОДА', '💧'], ['ВОВК', '🐺'], ['СІНО', '🌾', 'сіно!'], ['ЗИМА', '⛄'],
+    ['КОЗА', '🐐'], ['СІК', '🧃'], ['МЕД', '🍯'],
+    ['МОРЕ', '🌊', 'Море'], ['КИТ', '🐳'], ['ДЖИП', '🚙', 'Джип'], ['ГРИБ', '🍄'], ['СНІГ', '❄️'],
   ];
-  Plan.wordKey = (w) => w[2] || w[0][0] + w[0].slice(1).toLowerCase() + '!';
+  Plan.words = (diff) => Plan.WORDS.slice(0, [4, 9, 15, 22, 27, 27][diff]);
+  Plan.wordKey = (w) => (w[2] === undefined ? w[0][0] + w[0].slice(1).toLowerCase() + '!' : w[2]);
+  const WHO = Plan.WHO = Object.fromEntries(Plan.WORDS.map((w) => [w[0], w[1]]));
 
   const int = (a, b, rng) => a + Math.floor(rng() * (b - a + 1));
   const one = (list, rng) => list[Math.floor(rng() * list.length)];
@@ -32,12 +39,27 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   };
-  /* numbers that look right but are not: neighbours, a ten off, a step off */
+  /* a word that was not there just now */
+  let recent = [];
+  function freshWord(list, rng) {
+    const left = list.filter((w) => !recent.includes(w[0])), w = one(left.length ? left : list, rng);
+    recent = [w[0], ...recent].slice(0, 3);
+    return w;
+  }
+  /* numbers that look right but are not: neighbours and a step off; past ten only when the answer is there */
   function near(v, step, count, rng) {
     const s = Math.abs(step);
-    const list = [v + 1, v - 1, v + 2, v - 2, ...(v < 3 ? [v + 3] : []), ...(s > 2 ? [v + s - 1, v - s + 1] : []), ...(v > 12 ? [v - 10, v + 10] : [])];
-    return [...new Set(shuffled(list, rng))].filter((x) => x >= 1 && x <= 50 && x !== v).slice(0, count).map(String);
+    const list = [v + 1, v - 1, v + 2, v - 2, v + 3, v - 3, ...(s > 2 ? [v + s - 1, v - s + 1] : [])];
+    return [...new Set(shuffled(list, rng))].filter((x) => x >= 1 && x <= (v > 10 ? 25 : 10) && x !== v)
+      .sort((a, b) => (Math.abs(a - v) > 2) - (Math.abs(b - v) > 2)).slice(0, count).map(String);
   }
+  /* n in `count` parts, none of them empty */
+  function parts(n, count, rng) {
+    const list = [];
+    for (let left = count - 1; left >= 0; left--) { const p = left ? int(1, Math.min(6, n - left), rng) : n; list.push(p); n -= p; }
+    return list;
+  }
+  const spoken = (nums) => ['Скільки буде', ...nums.map((n, i) => (i < nums.length - 1 ? n + ' плюс' : n + '?'))];
   const POPULAR = 'ОАМТНРСІКЛПЕВИДУЯЗБГЧ'.split('');
   const others = (word, count, rng) => shuffled(POPULAR.filter((c) => !word.includes(c)), rng).slice(0, count);
 
@@ -45,73 +67,138 @@
    * pair   3 🥕 + 2 🍎: several foods at once
    * sum    🥕 3 + 4: work out how many
    * minus  🥕 9 − 5
+   * three  🥕 2 + 1 + 3
    * memory the bubble closes after a few seconds, a tap on the animal opens it again */
   const ORDERS = [
-    ['pair', 'pair', 'sum', 'pair', 'sum'],
-    ['pair', 'sum', 'memory', 'pair', 'sum'],
-    ['pair', 'sum', 'memory', 'minus', 'sum'],
-    ['trio', 'sum', 'memory', 'minus', 'memory'],
-    ['trio', 'sum', 'memory', 'minus', 'minus'],
-    ['trio', 'three', 'memory', 'minus', 'memory'],
+    ['pair', 'sum', 'pair'],
+    ['pair', 'sum', 'memory'],
+    ['sum', 'minus', 'memory'],
+    ['pair', 'three', 'minus'],
+    ['three', 'memory', 'minus'],
+    ['trio', 'three', 'minus'],
   ];
+  /* one kind of food, the number is a sum to work out */
+  function worked(kind, food, diff, rng) {
+    let n, text;
+    if (kind === 'minus') {
+      n = int(2, 6, rng);
+      const b = int(1, Math.min(4 + (diff > 3), 10 - n), rng);
+      text = (n + b) + ' − ' + b;
+    } else {
+      n = kind === 'three' ? int(4, 6 + (diff > 3 ? 2 : 0), rng) : int(3, 5 + Math.min(diff, 3), rng);
+      text = parts(n, kind === 'three' ? 3 : 2, rng).join(' + ');
+    }
+    return { items: [{ food, n }], text };
+  }
+  /* several kinds, never more than ten pieces */
+  function several(foods, diff, rng) {
+    const top = foods.length > 2 ? 3 : diff < 2 ? 3 : 4;
+    return foods.map((food) => ({ food, n: int(1, top, rng) }));
+  }
   Plan.order = function (kind, animal, diff, rng) {
     const foods = shuffled(Plan.DIET[animal], rng), o = { type: 'order', kind, animal, items: [], text: '' };
-    if (kind === 'sum' || kind === 'minus' || kind === 'three') {
-      let n;
-      if (kind === 'sum') {
-        n = int(diff > 2 ? 6 : 4, Math.min(8, 5 + diff), rng);
-        const a = int(1, n - 1, rng);
-        o.text = a + ' + ' + (n - a);
-      } else if (kind === 'three') {
-        n = int(6, 8, rng);
-        const a = int(1, 3, rng), b = int(1, 3, rng);
-        o.text = a + ' + ' + b + ' + ' + (n - a - b);
-      } else {
-        n = int(3, 6, rng);
-        const b = int(2, [4, 4, 4, 5, 9, 12][diff], rng);
-        o.text = (n + b) + ' − ' + b;
-      }
-      o.items = [{ food: foods[0], n }];
-    } else {
-      const many = kind === 'trio' || (kind === 'memory' && diff > 3) ? 3 : 2, top = many === 3 ? 3 : diff < 2 ? 3 : 4;
-      do { o.items = foods.slice(0, many).map((food) => ({ food, n: int(1, top, rng) })); }
-      while (o.items.reduce((s, x) => s + x.n, 0) < 4);
-      o.memory = kind === 'memory';
-    }
+    if (kind === 'sum' || kind === 'minus' || kind === 'three') return Object.assign(o, worked(kind, foods[0], diff, rng));
+    do { o.items = several(foods.slice(0, kind === 'trio' ? 3 : 2), diff, rng); }
+    while (o.items.reduce((s, x) => s + x.n, 0) < 3);
+    o.memory = kind === 'memory';
     return o;
   };
 
+  /* ---- Errands: load on the farm, drive to the village, hand over where it belongs. ----
+   * name    presents, the houses are signed МАМА, ТАТО, БАБА...
+   * letter  parcels, a house for every first letter
+   * number  parcels with a sum, the houses are numbered
+   * market  sell several foods and count them all together
+   * `stops` go one after another: what is handed over and the sign of the right house. */
+  const PEOPLE = ['МАМА', 'ТАТО', 'БАБА', 'РОМЧИК'], BEASTS = ['КІТ', 'ПЕС', 'ЛЕВ', 'ЛИС', 'СОВА', 'СЛОН', 'ВОВК'];
+  /* who gets what, the recordings that open and close the story */
+  Plan.STORIES = [
+    { to: ['БАБА'], foods: ['apple'], text: 'Відвези яблучка бабі!', say: ['Несемо гостинець!'], done: 'Яблука на місці! Буде яблучний пиріг!' },
+    { to: ['МАМА'], foods: ['flower'], text: 'Мама чекає на квіти!', say: ['Мама чекає на квіти! Поїхали по букет!'], done: 'Який букет! Мама усміхається!' },
+    { to: ['ТАТО'], foods: ['tool'], text: 'Тато просить інструменти!', say: ['Тато просить привезти інструменти з гаража!'], done: 'Інструменти в тата! Майструємо разом!' },
+    { to: ['БАБА'], foods: ['potato', 'cabbage', 'carrot'], text: 'Баба варить борщ!', say: ['Бабуся просить зібрати врожай на городі!'], done: 'Врожай зібрано! Буде смачний борщ!' },
+    { gifts: true, foods: ['apple', 'carrot', 'corn'], text: 'Відвези гостинці!', say: ['Несемо гостинець!'], done: 'Дякуємо за гостинець!' },
+    { to: ['БАБА'], foods: ['cabbage', 'corn', 'carrot'], text: 'Баба готує салат!', say: ['Веземо овочі з ферми до бабусі!'], done: 'Овочі в бабусі! Буде салат!' },
+  ];
+  const street = (want, pool, diff, rng) => shuffled([...want, ...shuffled(pool.filter((x) => !want.includes(x)), rng).slice(0, Math.max(0, (diff < 3 ? 3 : 4) - want.length))], rng);
+  Plan.errand = function (kind, diff, turn, rng) {
+    const e = { type: 'errand', kind, items: [], text: '', stops: [], houses: [] };
+    if (kind === 'name') {
+      const story = Plan.STORIES[turn % Plan.STORIES.length], pool = diff < 2 ? PEOPLE : PEOPLE.concat(BEASTS.slice(0, diff < 4 ? 4 : 7));
+      Object.assign(e, { title: story.text, say: story.say, done: story.done });
+      if (story.foods.length === 1) Object.assign(e, worked(diff < 1 ? 'sum' : diff < 3 ? pick2(rng) : 'three', story.foods[0], Math.min(diff, 3), rng));
+      else e.items = several(shuffled(story.foods, rng).slice(0, diff < 2 ? 2 : 3), diff, rng);
+      const to = story.gifts ? shuffled(pool, rng).slice(0, e.items.length) : story.to;
+      if (story.gifts) e.stops = e.items.map((i, k) => ({ items: [i], text: to[k], want: to[k] }));
+      else e.stops = [{ items: e.items, text: to[0], want: to[0] }];
+      e.houses = street(to, pool, diff, rng).map((label) => ({ label, who: WHO[label], open: diff < 2 })); // open: the face is in the window
+      return e;
+    }
+    if (kind === 'market') {
+      e.items = several(shuffled(Plan.FOODS, rng).slice(0, diff < 3 ? 2 : 3), diff, rng);
+      const nums = e.items.map((i) => i.n), v = nums.reduce((a, b) => a + b);
+      return Object.assign(e, { title: 'Відвези врожай на базар!', say: ['Збери врожай!', 'Відвези на базар...'], done: 'На базарі всі раді!|Оце так!', sum: nums.join(' + '), ask: spoken(nums), v: String(v), wrong: near(v, 1, 2, rng) });
+    }
+    const n = diff < 2 ? 2 : 3;
+    e.items = [{ food: 'parcel', n }];
+    if (kind === 'letter') {
+      const seen = new Set(), words = shuffled(Plan.words(diff), rng).filter((w) => !seen.has(w[0][0]) && seen.add(w[0][0])).slice(0, n);
+      e.stops = words.map((w) => ({ items: [{ food: 'parcel', n: 1 }], word: w, want: w[0][0] }));
+      e.houses = street(words.map((w) => w[0][0]), POPULAR.filter((c) => !words.some((w) => w[0].includes(c))), diff, rng).map((label) => ({ label }));
+      return Object.assign(e, { title: 'Розвези посилки за літерою!', say: ['Розвези посилки за літерою!'], done: 'Дякуємо за гостинець!' });
+    }
+    const sums = new Map();
+    while (sums.size < n) {
+      const v = int(3, [6, 8, 10, 10, 10, 10][diff], rng), nums = parts(v, diff > 2 && v > 4 && rng() < 0.5 ? 3 : 2, rng);
+      sums.set(v, nums);
+    }
+    e.stops = [...sums].map(([v, nums]) => ({ items: [{ food: 'parcel', n: 1 }], text: nums.join(' + '), ask: spoken(nums), want: String(v) }));
+    e.houses = street([...sums.keys()].map(String), Array.from({ length: 10 }, (_, i) => String(i + 1)), diff, rng).map((label) => ({ label }));
+    return Object.assign(e, { title: 'Розвези посилки!', say: ['Розвези посилки!'], done: 'Усе доставлено!|Дякуємо за гостинець!' });
+  };
+  const pick2 = (rng) => one(['sum', 'minus'], rng);
+
+  /* ---- Errands on the farm itself. ---- */
+  /* the dog's toy lies under a flag with the right number */
+  Plan.hide = function (diff, turn, rng) {
+    const v = int(3, [6, 8, 10, 10, 10, 10][diff], rng), nums = parts(v, diff > 3 && v > 4 ? 3 : 2, rng);
+    const flags = shuffled([String(v), ...near(v, 1, 3, rng)], rng), beds = shuffled(Plan.FOODS, rng);
+    const toy = turn % 2 ? { toy: 'bone', title: 'Песик закопав кісточку!', say: ['Песик закопав кісточку в полі! Знайдімо її!'], done: 'Кісточка знайшлася! Песик гризе щасливий!' }
+      : { toy: 'ball', title: 'Песик загубив мʼячик!', say: ["Песик загубив свій м'ячик! Допоможи знайти!"], done: "М'ячик знайшовся! Песик стрибає від щастя!" };
+    return { type: 'hide', ...toy, text: nums.join(' + '), ask: spoken(nums), v: String(v), flags: flags.map((n, i) => ({ n, food: beds[i] })) };
+  };
+  /* somebody small sits in a box and calls its mother */
+  Plan.baby = (rng) => ({ type: 'baby', animal: one(Object.keys(Plan.DIET), rng) });
+
   /* ---- One question, the answers stand on wooden signs. ---- */
   Plan.sum = function (diff, rng) {
-    const top = [10, 12, 15, 18, 20, 20][diff];
-    const kind = one([['plus', 'plus', 'minus'], ['plus', 'minus'], ['plus', 'minus', 'gap'], ['plus', 'minus', 'gap'], ['plus', 'minus', 'gap', 'three'], ['minus', 'gap', 'three']][diff], rng);
-    let text, v, say = ['Скільки буде'];
+    const kind = one([['plus'], ['plus', 'minus'], ['plus', 'minus', 'gap'], ['three', 'minus', 'gap'], ['three', 'minus', 'gap'], ['three', 'three', 'minus']][diff], rng);
+    let text, v, say;
     if (kind === 'minus') {
-      const a = int(5, top, rng), b = int(2, Math.min(9, a - 1), rng);
+      const a = int(3, diff < 2 ? 7 : 10, rng), b = int(1, Math.min(diff < 2 ? 3 : 5, a - 1), rng);
       text = a + ' − ' + b + ' = ?'; v = a - b;
-      if (a <= 10) say = ['Скільки буде', a + ' мінус', b + '?'];
-    } else if (kind === 'three') {
-      const a = int(2, 8, rng), b = int(2, 7, rng), c = int(1, 5, rng);
-      text = a + ' + ' + b + ' + ' + c + ' = ?'; v = a + b + c;
+      say = ['Скільки буде', a + ' мінус', b + '?'];
     } else {
-      const a = int(2, 9, rng), b = int(1, Math.min(9, top - a), rng);
-      if (kind === 'gap') { text = a + ' + ? = ' + (a + b); v = b; say = ['Ой! Цифра загубилась! Яка це цифра?']; }
-      else { text = a + ' + ' + b + ' = ?'; v = a + b; say = ['Скільки буде', a + ' плюс', b + '?']; }
+      const all = int(3, [6, 8, 10, 10, 10, 10][diff], rng), nums = parts(kind === 'three' ? Math.max(4, all) : all, kind === 'three' ? 3 : 2, rng);
+      v = nums.reduce((a, b) => a + b);
+      if (kind === 'gap') { text = nums[0] + ' + ? = ' + v; v = nums[1]; say = ['Ой! Цифра загубилась! Яка це цифра?']; }
+      else { text = nums.join(' + ') + ' = ?'; say = spoken(nums); }
     }
     return { type: 'signs', kind: 'math', v: String(v), wrong: near(v, 1, 3, rng), say, text, done: text.replace('?', v) };
   };
   Plan.missing = function (diff, rng) {
-    const w = one(Plan.WORDS.filter((x) => x[0].length <= 4 + diff), rng);
+    const w = freshWord(Plan.words(diff), rng);
     const at = diff ? int(0, w[0].length - 1, rng) : int(0, 1, rng), v = w[0][at];
     return {
-      type: 'signs', kind: 'letter', v, wrong: others(w[0], 3, rng), say: [at ? 'Склади слово!' : 'Яка перша літера?'], word: w,
+      type: 'signs', kind: 'letter', v, wrong: others(w[0], 3, rng), say: at ? ['У слові бракує літери!|Склади слово!', 'Знайди літеру й відвези!'] : ['Яка перша літера?'], word: w,
       pic: w[1], slots: w[0].split('').map((c, i) => (i === at ? '' : c)), now: at,
     };
   };
-  const STEPS = Plan.STEPS = [[2, 1, 5], [2, 5, -1], [-1, 3, -2, 5], [3, -5, 4, -2], [4, -3, 6, -5], [6, 7, -4, -3]];
+  const STEPS = Plan.STEPS = [[1], [1, -1], [1, -1, 2], [2, -1, -2], [2, -2], [2, -2, 5]];
   Plan.row = function (diff, rng) {
-    const len = 5, step = one(STEPS[diff], rng), s = Math.abs(step), span = s * (len - 1), grid = s === 5 ? 5 : 1;
-    const first = (step > 0 ? 0 : span) + int(1, Math.floor((50 - span) / grid), rng) * grid;
+    const len = 5, step = one(STEPS[diff], rng), s = Math.abs(step), span = s * (len - 1);
+    const top = s === 5 ? 25 : diff > 4 && rng() < 0.4 ? 14 : 10, grid = s === 5 ? 5 : 1; // past ten only now and then
+    const first = (step > 0 ? 0 : span) + int(1, Math.floor((top - span) / grid), rng) * grid;
     const list = Array.from({ length: len }, (_, i) => first + step * i), now = diff ? int(1, 4, rng) : 4, v = list[now];
     return {
       type: 'signs', kind: 'number', v: String(v), wrong: near(v, step, 3, rng), step,
@@ -121,9 +208,8 @@
 
   /* ---- Longer puzzles. ---- */
   Plan.word = function (diff, rng) {
-    const long = diff < 2 ? [4] : diff < 4 ? [5] : [5, 6];
-    const w = one(Plan.WORDS.filter((x) => long.includes(x[0].length)), rng), n = w[0].length;
-    return { type: 'word', word: w, signs: shuffled([...w[0], ...others(w[0], n === 6 ? 0 : n === 5 ? 1 : 2, rng)], rng), say: [Plan.wordKey(w), 'Склади слово!'] };
+    const w = freshWord(Plan.words(diff), rng), n = w[0].length;
+    return { type: 'word', word: w, signs: shuffled([...w[0], ...others(w[0], n === 6 ? 0 : diff < 1 ? 1 : 2, rng)], rng), say: [Plan.wordKey(w), 'Склади слово!'].filter(Boolean) };
   };
   /* the animals speak in turn, the child repeats */
   Plan.echo = function (len, rng) {
@@ -139,38 +225,40 @@
   };
   /* everybody gets the same */
   Plan.share = function (diff, rng) {
-    const who = [2, 2, 3, 3, 3, 4][diff], each = who === 2 ? int(3, 5, rng) : who === 3 ? int(2, 4, rng) : int(2, 3, rng);
+    const who = [2, 2, 2, 3, 3, 3][diff], each = who === 2 ? int(2, diff < 1 ? 3 : 5, rng) : int(2, 3, rng);
     return { type: 'share', food: one(Plan.FOODS, rng), animals: shuffled(Object.keys(Plan.DIET), rng).slice(0, who), each, total: who * each };
   };
   /* the fed animals line up for the parade by their numbers */
   Plan.lineup = function (animals, diff, rng) {
-    const top = [20, 30, 50, 50, 50, 50][diff], down = diff > 1 && rng() < 0.5, set = new Set();
-    if (diff > 1) { const a = int(1, 4, rng), b = int(1, 4, rng); if (a !== b) { set.add(a * 10 + b); set.add(b * 10 + a); } } // 23 and 32
-    while (set.size < animals.length) set.add(int(diff ? 5 : 1, top, rng));
+    const top = [7, 10, 10, 10, 10, 20][diff], down = diff > 1 && rng() < 0.5, set = new Set();
+    while (set.size < animals.length) set.add(int(1, top, rng));
     const nums = shuffled([...set], rng);
     return { type: 'lineup', down, labels: animals.map((a, i) => ({ animal: a, n: nums[i] })), order: nums.slice().sort((a, b) => (down ? b - a : a - b)) };
   };
 
   Plan.FINISH = ['lineup', 'word', 'share', 'echo'];
-  /* A round: five orders, three puzzles between them, one mission before the parade. */
+  Plan.VILLAGE = ['name', 'market', 'name', 'letter', 'number'];
+  Plan.NEAR = ['hide', 'baby', 'hide', 'baby', 'market'];
+  /* A round: three animals, a trip to the village, an errand on the farm, two puzzles, one mission before the parade. */
   Plan.create = function (level, diff, last, rng) {
     rng = rng || Math.random;
     diff = Math.max(0, Math.min(Plan.TOP, diff | 0));
     let who = shuffled(Object.keys(Plan.DIET), rng);
     if (who[0] === last) who.push(who.shift());
-    who = who.slice(0, 5);
-    const kinds = [ORDERS[diff][0], ...shuffled(ORDERS[diff].slice(1), rng)];
-    const orders = who.map((a, i) => Plan.order(kinds[i], a, diff, rng));
-    const finish = Plan.FINISH[level % Plan.FINISH.length];
-    const quiz = [() => Plan.sum(diff, rng), () => Plan.missing(diff, rng), () => Plan.row(diff, rng)];
+    who = who.slice(0, 5); // three are fed, all five march
+    const kinds = shuffled(ORDERS[diff], rng), orders = kinds.map((k, i) => Plan.order(k, who[i], diff, rng));
+    const finish = Plan.FINISH[level % Plan.FINISH.length], cycle = Math.floor(level / 5), far = Plan.VILLAGE[level % 5];
+    const quiz = [() => Plan.missing(diff, rng), () => Plan.sum(diff, rng), () => Plan.row(diff, rng)];
     const play = ['pattern', 'echo', 'share', 'word'].filter((k) => k !== finish);
     const make = (k, big) => (k === 'lineup' ? Plan.lineup(who, diff, rng)
       : k === 'echo' ? Plan.echo(3 + (diff >> 1) + (big ? 1 : 0), rng)
       : k === 'word' ? Plan.word(diff, rng) : k === 'share' ? Plan.share(diff, rng) : Plan.pattern(diff, rng));
+    const close = Plan.NEAR[level % 5];
     return {
-      finish,
-      steps: [orders[0], quiz[level % 3](), orders[1], make(play[level % play.length]), orders[2], quiz[(level + 1) % 3](), orders[3], orders[4],
-        Object.assign(make(finish, true), { finish: true })],
+      finish, march: who,
+      steps: [orders[0], Plan.errand(far, diff, cycle * 2 + (level % 5 ? 1 : 0), rng), quiz[level % 3](), orders[1],
+        close === 'hide' ? Plan.hide(diff, level >> 1, rng) : close === 'baby' ? Plan.baby(rng) : Plan.errand(close, diff, 0, rng),
+        make(play[level % play.length]), orders[2], Object.assign(make(finish, true), { finish: true })],
     };
   };
 
