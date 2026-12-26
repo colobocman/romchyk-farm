@@ -414,6 +414,8 @@ const SFX = {
   pop()     { noise({ len: 0.09, gain: 0.12, fStart: 1600, fEnd: 500 }); },
   munch()   { noise({ len: 0.08, gain: 0.14, fStart: 700, fEnd: 250 });
               noise({ at: 0.14, len: 0.08, gain: 0.12, fStart: 600, fEnd: 220 }); },
+  rustle()  { [0, 0.12, 0.25].forEach((at) => noise({ at, len: 0.13, gain: 0.09, fStart: 5200, fEnd: 2600, type: 'highpass' })); },
+  whirl()   { [79, 83, 86, 91].forEach((m, i) => tone({ freq: hz(m), at: i * 0.08, len: 0.12, gain: 0.08, type: 'sine' })); },
   jump()    { tone({ freq: 300, freqEnd: 720, len: 0.22, type: 'sine', gain: 0.16 }); },
   splash()  { noise({ len: 0.45, gain: 0.2, fStart: 2600, fEnd: 400 }); },
   giggle()  { [96, 100, 103].forEach((m, i) => tone({ freq: hz(m), at: i * 0.06, len: 0.09, gain: 0.1, type: 'sine' })); },
@@ -641,11 +643,11 @@ let miniTask = null;
 
 // Runtime entities (positions are fractions, converted via PX() when used).
 const animals = ANIMALS.map((def) => ({
-  def, bounceT: rand(0, TAU), fedT: 0, chewT: 0, jumpT: 0, lightT: 0,
+  def, bounceT: rand(0, TAU), fedT: 0, chewT: 0, jumpT: 0, again: 0, lightT: 0,
 }));
-const ambient = AMBIENT.map((def) => ({ def, bounceT: rand(0, TAU) }));
+const ambient = AMBIENT.map((def) => ({ def, bounceT: rand(0, TAU), jumpT: 0, diveT: 0 }));
 const spots = SPOTS.map((def) => ({
-  def, food: thing(def.food), bobT: rand(0, TAU), popT: 0,
+  def, food: thing(def.food), bobT: rand(0, TAU), popT: 0, shakeT: 0,
 }));
 
 // What is kept between visits. The vehicle carries on from the first version of the game.
@@ -711,7 +713,7 @@ const flowers = Array.from({ length: 14 }, () => ({
   fx: Math.random(), fy: Math.random(), c: pick(['#ff8fab', '#ffd000', '#fff', '#c77dff']),
 }));
 
-let sunSpinT = 0;
+let sunSpinT = 0, flowerT = 0; // the sun and the sunflowers turn when they are touched
 
 // Game-time scheduler — cleared on every big transition so stale
 // callbacks can never fire into a new phase.
@@ -746,6 +748,17 @@ function spawnSparkles(x, y, n = 12) {
       color: ['#ffd000', '#fff', '#ff8fab'][i % 3],
     });
   }
+}
+
+function spawnLeaves(x, y, n = 8) {
+  for (let i = 0; i < n; i++) {
+    const life = rand(1.1, 1.7);
+    particles.push({ type: 'leaf', x: x + rand(-42, 42), y: y + rand(-40, 8), vx: rand(-26, 26), vy: rand(28, 60), life, maxLife: life, r: rand(5, 8), a: rand(0, TAU), color: ['#4f9d3c', '#7cc04a', '#e0a92e'][i % 3] });
+  }
+}
+
+function spawnDrops(x, y, n = 9) {
+  for (let i = 0; i < n; i++) particles.push({ type: 'spark', drop: true, x, y, vx: rand(-75, 75), vy: rand(-150, -70), life: 0.7, maxLife: 0.7, r: rand(4, 8), color: i % 2 ? '#d8f1fd' : '#fff' });
 }
 
 function spawnRipple(x, y) {
@@ -927,6 +940,7 @@ function onAnimalTap(an) {
   const gives = liveSpots().find((s) => s.def.from === an.def.key);
   if (gives) { an.jumpT = 0.45; onFoodTap(gives); return; }
   an.jumpT = 0.45;
+  if (an !== (request && request.animal)) { an.again = 1; spawnHearts(PX(an.def.pos).x, PX(an.def.pos).y - 40, 2); } // just for fun: two hops
   SFX.animal(an.def.key);
   if (!request || feedAnim) { maybeSayAnimal(an); return; }
   if (an !== request.animal) {
@@ -950,6 +964,11 @@ function maybeSayAnimal(an) {
 
 function spotPop(spot) {
   spot.popT = 0.35;
+  if (spot.def.style !== 'tree') return;
+  const p = PX(spot.def.pos);
+  spot.shakeT = 0.8;
+  SFX.rustle();
+  spawnLeaves(p.x, p.y - 10);
 }
 
 function pickupFood() {
@@ -1477,6 +1496,16 @@ function vehicleTap(x, y) {
   return true;
 }
 
+const DIVE = 1.3;
+function duckDives(duck) {
+  if (duck.diveT) return;
+  const p = PX(duck.def.pos);
+  duck.diveT = DIVE;
+  SFX.splash();
+  spawnDrops(p.x, p.y);
+  spawnRipple(p.x, p.y + 6);
+}
+
 function honk() {
   helper.honkT = 0.4;
   SFX.honk(helper.kind.horn);
@@ -1510,8 +1539,7 @@ function onTap(x, y) {
   const amb = hitAmbient(x, y);
   if (amb) {
     SFX.animal(amb.def.key);
-    amb.bounceT = 0;
-    if (amb.def.key === 'duck') spawnRipple(x, y);
+    if (amb.def.key === 'duck') duckDives(amb); else amb.jumpT = 0.45;
     if (Math.random() < 0.5) Voice.say(amb.def.soundLine);
     return;
   }
@@ -1522,6 +1550,9 @@ function onTap(x, y) {
     if (Math.random() < 0.4) Voice.say(UA.sunTap);
     return;
   }
+  // The sunflowers turn round; for the vehicle they are plain ground.
+  const f = PX(DECOR.sunflowers);
+  if (Math.abs(x - f.x) < 58 && y < f.y + 50) { if (!flowerT) SFX.whirl(); flowerT = flowerT || 1; }
   // Plain ground: the vehicle strolls there. No penalty, ever.
   if (feedAnim || trips.length) return;
   SFX.tap();
@@ -1678,10 +1709,17 @@ function updateAmbience(dt) {
     a.fedT = Math.max(0, a.fedT - dt);
     a.chewT = Math.max(0, a.chewT - dt);
     a.jumpT = Math.max(0, a.jumpT - dt);
+    if (!a.jumpT && a.again) { a.again--; a.jumpT = 0.45; }
     a.lightT = Math.max(0, a.lightT - dt);
   });
-  ambient.forEach((a) => { a.bounceT += dt; });
-  spots.forEach((s) => { s.bobT += dt; s.popT = Math.max(0, s.popT - dt); });
+  ambient.forEach((a) => {
+    a.bounceT += dt;
+    a.jumpT = Math.max(0, a.jumpT - dt);
+    const was = a.diveT, p = PX(a.def.pos);
+    a.diveT = Math.max(0, was - dt);
+    if (was > DIVE * 0.2 && a.diveT <= DIVE * 0.2) { spawnRipple(p.x, p.y + 6); spawnDrops(p.x, p.y, 5); } // up again
+  });
+  spots.forEach((s) => { s.bobT += dt; s.popT = Math.max(0, s.popT - dt); s.shakeT = Math.max(0, s.shakeT - dt); });
   butterflies.forEach((b) => {
     b.t += dt;
     b.a += Math.sin(b.t * 0.7) * 0.8 * dt;
@@ -1695,6 +1733,7 @@ function updateAmbience(dt) {
     if (c.fx > 1.15) c.fx = -0.15;
   });
   sunSpinT = Math.max(0, sunSpinT - dt);
+  flowerT = Math.max(0, flowerT - dt);
   helper.honkT = Math.max(0, helper.honkT - dt);
   hops = hops.filter((h) => (h.t += dt) < 0.35);
   hopBack = hopBack.filter((h) => (h.t += dt) < 0.6);
@@ -1985,7 +2024,7 @@ function drawSunflowers() {
     ctx.moveTo(x, y + 46);
     ctx.quadraticCurveTo(x + sway, y + 24, x + sway, y + 6);
     ctx.stroke();
-    drawEmoji('🌻', x + sway, y, 34);
+    drawEmoji('🌻', x + sway, y, 34, smooth(1 - flowerT) * TAU * (i % 2 ? -1 : 1), 1 + Math.sin(flowerT * Math.PI) * 0.35);
   }
 }
 
@@ -2091,12 +2130,9 @@ function drawSpot(spot) {
   } else if (st === 'tree') {
     ctx.fillStyle = '#7a4f24';
     rr(-8, 8, 16, 44, 6); ctx.fill();
+    if (spot.shakeT) { ctx.translate(0, 40); ctx.rotate(Math.sin(spot.shakeT * 28) * spot.shakeT * 0.14); ctx.translate(0, -40); }
     ctx.fillStyle = '#4f9d3c';
-    ctx.beginPath();
-    ctx.arc(-22, -10, 26, 0, TAU);
-    ctx.arc(22, -10, 26, 0, TAU);
-    ctx.arc(0, -30, 30, 0, TAU);
-    ctx.fill();
+    for (const [x, y, r] of [[-22, -10, 26], [22, -10, 26], [0, -30, 30], [0, -8, 20]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
     drawEmoji(spot.food.emoji, -18, -20 + bob, 24, 0, pop);
     drawEmoji(spot.food.emoji, 16, -4 + bob, 24, 0, pop);
     drawEmoji(spot.food.emoji, 8, -36 + bob, 24, 0, pop);
@@ -2128,7 +2164,7 @@ function drawAnimal(a) {
   if (a.lightT > 0) drawGlow(p.x, p.y, 110, 2);
   const y = animalDrawY(a, p);
   for (let k = 0; k < babies(i); k++) {
-    const x = p.x + (k ? -40 : 40), hop = Math.abs(Math.sin(a.bounceT * 3 + k * 2)) * 5;
+    const x = p.x + (k ? -40 : 40), hop = Math.abs(Math.sin(a.bounceT * 3 + k * 2)) * (a.jumpT ? 14 : 5);
     drawShadow(x, p.y + 30, 17);
     drawBeast(youngOf(a.def.key), x, p.y + 33 - hop, 38, { blink: (a.bounceT + k) % 3.1 < 0.14, look: lookAt({ x, y: p.y }, p) });
   }
@@ -2212,12 +2248,12 @@ function drawThoughtBubble(req) {
 
 function drawAmbient(a) {
   const p = PX(a.def.pos);
-  const bob = Math.sin(a.bounceT * 2) * 3;
+  const bob = Math.sin(a.bounceT * 2) * 3, hop = a.jumpT > 0 ? Math.sin((1 - a.jumpT / 0.45) * Math.PI) : 0;
   if (a.def.key === 'duck') {
-    drawDuck(p.x, p.y + bob, 52, { swim: true, blink: a.bounceT % 4.3 < 0.14, flip: helperPos().x < p.x });
+    drawDuck(p.x, p.y + bob, 52, { swim: true, dive: a.diveT ? 1 - a.diveT / DIVE : 0, blink: a.bounceT % 4.3 < 0.14, flip: helperPos().x < p.x });
   } else {
     drawShadow(p.x, p.y + 26, 30);
-    drawBeast('horse', p.x, p.y + 30, 78, { t: game.time, look: lookAt(p, helperPos()), blink: a.bounceT % 4.1 < 0.14 }, 0, 1 + bob * 0.005, 1 - bob * 0.005);
+    drawBeast('horse', p.x, p.y + 30 - hop * 24, 78, { t: game.time, happy: hop > 0, arm: hop, look: lookAt(p, helperPos()), blink: a.bounceT % 4.1 < 0.14 }, 0, 1 + bob * 0.005, 1 - bob * 0.005);
   }
 }
 
@@ -2424,6 +2460,9 @@ function drawParticles() {
       ctx.fillStyle = p.color;
       if (p.drop) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.7, 0, TAU); } else starPath(p.x, p.y, p.r);
       ctx.fill();
+    } else if (p.type === 'leaf') {
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.ellipse(p.x + Math.sin(p.a + p.life * 5) * 9, p.y, p.r, p.r * 0.5, p.a + p.life * 3, 0, TAU); ctx.fill();
     } else if (p.type === 'ripple') {
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 3;
