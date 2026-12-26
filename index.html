@@ -1027,9 +1027,9 @@ function askTask(force) {
     baby: 'Хто там? Відвези малюка до мами!',
     lineup: t.down ? 'Від більшого до меншого!' : 'Від меншого до більшого!',
   }[t.type];
-  if (t.type === 'baby') { SFX.animal(t.animal); Voice.say(line, { force, clips: [WHO_SAID[t.animal], 'Відвези малюка до мами!'] }); return; }
+  if (t.type === 'baby') { SFX.animal(t.animal); Voice.say(line, { force, clips: [t.asked ? 'Хто там у коробці?' : '', WHO_SAID[t.animal], 'Відвези малюка до мами!'] }); return; }
   if (t.type === 'hide' && t.found) { bubble('Відвези песикові!'); return; }
-  if (t.type === 'hide') { Voice.say(line, { force, clips: t.asked ? t.ask : t.say }); if (!t.asked) Letters.queue(t.ask); return; }
+  if (t.type === 'hide') { Voice.say(line, { force, clips: t.asked ? t.ask : t.say }); if (!t.asked) Letters.queue(['Під яким прапорцем?', ...t.ask]); return; }
   Voice.say(line, { force, clips: t.say || { pattern: ['Далі йде...'], share: ['Поділи порівну!|Тваринки хочуть гостинців!'], lineup: [(t.down ? 'Від більшого до меншого!' : 'Від меншого до більшого!') + '|Порахуймо тваринок!'] }[t.type] });
 }
 
@@ -1044,8 +1044,9 @@ function playEcho() {
   if (t.busy) return;
   t.busy = true;
   t.i = 0;
-  bubble('Слухай і повтори!');
-  t.list.forEach((key, i) => after(0.7 + i * 0.85, () => {
+  const line = 'Слухай і повтори!', lead = (window.LETTER_CLIPS || {})[line] ? 2 : 0.7; // first the words, then the animals
+  Voice.say(line, { force: true });
+  t.list.forEach((key, i) => after(lead + i * 0.85, () => {
     if (miniTask !== t) return;
     const an = animalByKey(key), p = PX(an.def.pos);
     an.jumpT = 0.45;
@@ -1053,7 +1054,7 @@ function playEcho() {
     SFX.animal(key);
     spawnFloat('🎵', p.x, p.y - 60, 46);
   }));
-  after(0.7 + t.list.length * 0.85, () => { t.busy = false; t.t = 0; if (miniTask === t) Voice.say('А тепер ти!', { clips: ['А тепер ти!|А тепер...'] }); });
+  after(lead + t.list.length * 0.85, () => { t.busy = false; t.t = 0; if (miniTask === t) Voice.say('А тепер ти!', { clips: ['А тепер ти!|А тепер...'] }); });
 }
 
 // The next right answer: { sign } or { animal } or { food }.
@@ -1552,6 +1553,7 @@ function updateHints(dt) {
     request.nextVoiceAt += request.nextVoiceAt < 40 ? 16 : 60; // a child who walked away is not nagged
     request.openT = MEMORY;
     if (request.animal && helper.cargo.length && request.items.every((i) => i.got === i.n)) Voice.say(`Натисни на ${request.animal.def.acc}!`);
+    else if (!request.animal && helper.cargo.length && request.items.every((i) => i.got === i.n)) Voice.say('Натисни на стрілку, їдемо в село!');
     else sayOrder();
   }
 }

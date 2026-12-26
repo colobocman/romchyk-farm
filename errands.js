@@ -331,6 +331,7 @@ const villageStop = () => (village.e.kind === 'market' ? { x: stallPos().x, y: s
 function goToVillage(e) {
   request = null;
   SFX.honk(helper.kind.horn);
+  Voice.say('Їдемо!', { force: true, clips: ['Машину завантажено! Їдемо!'] });
   wipe(() => {
     game.place = 'village';
     village = {
@@ -354,7 +355,7 @@ function askStop(again) {
   const v = village, { e } = v, s = stopNow();
   v.busy = false;
   if (!again) { v.t = 0; v.asked = 0; v.noted = false; }
-  if (e.kind === 'market') Voice.say(`${e.sum} = ?`, { force: true, clips: e.ask });
+  if (e.kind === 'market') Voice.say(`${e.sum} = ?`, { force: true, clips: ['Скільки всього на прилавку?', ...e.ask] });
   else if (e.kind === 'number') Voice.say(`${s.text} = ?`, { force: true, clips: s.ask });
   else if (e.kind === 'letter') Voice.say('Яка перша літера?', { force: true, clips: [FarmPlan.wordKey(s.word), 'Яка перша літера?'].filter(Boolean) });
   else {
