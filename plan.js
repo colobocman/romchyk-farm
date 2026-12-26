@@ -48,6 +48,15 @@
     recent = [w[0], ...recent].slice(0, list.length > 6 ? 5 : 2);
     return w;
   }
+  /* a sum that was not there just now: `make` is asked again while its text is a recent one */
+  let sums = [];
+  function freshSum(make) {
+    const key = (x) => x.text.split(' = ')[0];
+    let x = make();
+    for (let i = 0; i < 30 && sums.includes(key(x)); i++) x = make();
+    sums = [key(x), ...sums].slice(0, 5);
+    return x;
+  }
   /* numbers that look right but are not: neighbours and a step off; past ten only when the answer is there */
   function near(v, step, count, rng) {
     const s = Math.abs(step);
@@ -102,7 +111,7 @@
   }
   Plan.order = function (kind, animal, diff, rng) {
     const foods = shuffled(Plan.DIET[animal], rng), o = { type: 'order', kind, animal, items: [], text: '' };
-    if (kind === 'sum' || kind === 'minus' || kind === 'three') return Object.assign(o, worked(kind, foods[0], diff, rng));
+    if (kind === 'sum' || kind === 'minus' || kind === 'three') return Object.assign(o, freshSum(() => worked(kind, foods[0], diff, rng)));
     do { o.items = several(foods.slice(0, kind === 'trio' ? 3 : 2), diff, rng); }
     while (o.items.reduce((s, x) => s + x.n, 0) < 3);
     o.memory = kind === 'memory';
@@ -200,7 +209,8 @@
   Plan.baby = (rng) => ({ type: 'baby', animal: one(Object.keys(Plan.DIET), rng) });
 
   /* ---- One question, the answers stand on wooden signs. ---- */
-  Plan.sum = function (diff, rng) {
+  Plan.sum = (diff, rng) => freshSum(() => question(diff, rng));
+  function question(diff, rng) {
     const kind = one([['plus'], ['plus', 'minus'], ['plus', 'minus', 'gap'], ['three', 'minus', 'gap'], ['three', 'minus', 'gap'], ['three', 'three', 'minus']][diff], rng);
     let text, v, say;
     if (kind === 'minus') {
@@ -214,7 +224,7 @@
       else { text = nums.join(' + ') + ' = ?'; say = spoken(nums); }
     }
     return { type: 'signs', kind: 'math', v: String(v), wrong: near(v, 1, 3, rng), say, text, done: text.replace('?', v) };
-  };
+  }
   Plan.missing = function (diff, rng) {
     const w = freshWord(Plan.words(diff), rng);
     const at = diff ? int(0, w[0].length - 1, rng) : int(0, 1, rng), v = w[0][at];
@@ -252,9 +262,13 @@
     const list = Array.from({ length: shown + (p.length === 4 ? 1 : 2) }, (_, i) => f['ABC'.indexOf(p[i % p.length])]);
     return { type: 'pattern', list, shown };
   };
-  /* everybody gets the same */
+  /* everybody gets the same: [animals, pieces for each]. They go one after another:
+   * sharing ends every fourth round and is the puzzle of every eleventh, `shared` counts those before this round. */
+  const FEW = [[2, 3], [2, 2], [2, 4]], SOME = [[2, 3], [2, 5], [3, 2], [2, 4], [2, 2]], MANY = [[3, 3], [2, 5], [3, 2], [2, 4], [2, 3]];
+  const shared = () => Math.floor((round + 1) / 4) + Math.floor((round + 4) / 11) - Math.floor((round + 37) / 44);
+  const SHARES = [FEW, SOME, SOME, MANY, MANY, MANY];
   Plan.share = function (diff, rng) {
-    const who = [2, 2, 2, 3, 3, 3][diff], each = who === 2 ? int(2, diff < 1 ? 3 : 5, rng) : int(2, 3, rng);
+    const list = SHARES[diff], [who, each] = list[shared() % list.length];
     return { type: 'share', food: one(Plan.FOODS, rng), animals: shuffled(Object.keys(Plan.DIET), rng).slice(0, who), each, total: who * each };
   };
   /* the fed animals line up for the parade by their numbers */

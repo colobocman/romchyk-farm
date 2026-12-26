@@ -74,6 +74,16 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
   }
 }
 check('числа понад десять трапляються зрідка: ' + big + ' з ' + numbers, big / numbers < 0.05);
+// ділимо щоразу інакше, приклади не повторюються поспіль
+for (let diff = 0; diff <= Plan.TOP; diff++) {
+  const shares = [], sums = [];
+  for (let level = 0; level < 88; level++) Plan.create(level, diff, '').steps.forEach((s) => {
+    if (s.type === 'share') shares.push(s.total + ':' + s.animals.length);
+    if (s.kind === 'math' || (s.type === 'order' && s.text)) sums.push(s.text.split(' = ')[0]);
+  });
+  check(diff + ': ділення різні ' + shares, new Set(shares).size >= 3 && shares.every((x, i) => x !== shares[i - 1]));
+  check(diff + ': приклади різні ' + sums, sums.filter((x, i) => sums.slice(Math.max(0, i - 3), i).includes(x)).length <= 1);
+}
 // за довгу гру трапляється все
 const met = new Set();
 for (let level = 0; level < 12; level++) Plan.create(level, 0, '').steps.forEach((s) => met.add(s.type + (s.kind && s.type !== 'order' ? ':' + s.kind : '')));
