@@ -96,6 +96,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="safe" style="position:fixed;visibility:hidden;pointer-events:none;width:env(safe-area-inset-right,0px);height:env(safe-area-inset-top,0px)"></div>
 <div id="bubble"></div>
 <button id="mute" aria-label="Звук">🔊</button>
 <div id="title">
@@ -280,6 +281,7 @@ const ctx = canvas.getContext('2d');
 // so entity sizes stay finger-friendly in both portrait and landscape.
 let scale = 1, worldW = 960, worldH = 540, S = 540, lastDpr = 1, bgGrad = null;
 
+let safeTop = 0; // the strip under the camera cutout: hearts and the board stay below it
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = window.innerWidth || document.documentElement.clientWidth || 800;
@@ -289,6 +291,7 @@ function resize() {
   worldH = h / scale;
   S = Math.min(worldW, worldH); // always 540, kept for readability
   lastDpr = dpr;
+  safeTop = document.getElementById('safe').offsetHeight / scale;
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   canvas.style.width = w + 'px';
@@ -313,6 +316,7 @@ function paintSeason() {
   bgGrad.addColorStop(1, season.grass[1]);
 }
 window.addEventListener('resize', resize);
+if (window.ResizeObserver) new ResizeObserver(() => resize()).observe(document.getElementById('safe')); // the cutout moves after a rotation
 resize();
 
 const isPortrait = () => worldH > worldW;
@@ -2392,7 +2396,7 @@ function drawFloats() {
 
 // Hearts for fed animals; a golden one means the order was right at the first try.
 function drawHUD() {
-  const cx = worldW / 2, y = 46, gap = 52, fed = game.state === 'celebration' ? game.celebCount : game.fed;
+  const cx = worldW / 2, y = 46 + safeTop, gap = 52, fed = game.state === 'celebration' ? game.celebCount : game.fed;
   for (let i = 0; i < GOAL_FED; i++) {
     const x = cx + (i - (GOAL_FED - 1) / 2) * gap;
     const filled = i < fed;
@@ -2486,7 +2490,7 @@ function paintCard(cells) {
   cells.forEach((c) => { c.w = c.w || ctx.measureText(c.s).width + 6; });
   const w = cells.reduce((s, c) => s + c.w, 0) + 28, k = Math.min(1, wide / w);
   ctx.save();
-  ctx.translate(worldW / 2, 0);
+  ctx.translate(worldW / 2, safeTop);
   ctx.fillStyle = '#8a5a2b';
   for (const x of [-1, 1]) { rr(x * (w * k / 2 - 26) - 5, 60, 10, 56, 4); ctx.fill(); }
   ctx.translate(0, 44 * (1 - k));
@@ -2576,6 +2580,7 @@ function render() {
 
 let lastT = performance.now();
 function frame(now) {
+  requestAnimationFrame(frame); // first: one bad frame must not stop the game
   const dt = Math.min((now - lastT) / 1000, 0.05);
   lastT = now;
   // Late layout / rotation / monitor-DPI safety: keep the canvas matched.
@@ -2584,7 +2589,6 @@ function frame(now) {
   else if (Math.min(window.devicePixelRatio || 1, 2) !== lastDpr) resize();
   if (game.state !== 'title') update(dt);
   render();
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 

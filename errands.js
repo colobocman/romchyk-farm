@@ -97,11 +97,11 @@ function haulToBoard(t, first, over) {
     helper.cargo = [];
     keys.forEach((key, i) => {
       const x = (t.slotX || [])[first + i];
-      fly(key, from, { x: x === undefined ? worldW / 2 : x, y: 46 }, i * 0.28, () => {
+      fly(key, from, { x: x === undefined ? worldW / 2 : x, y: 46 + safeTop }, i * 0.28, () => {
         if (miniTask !== t) return;
         t.landed++;
         SFX.countDing(t.landed);
-        spawnSparkles(x === undefined ? worldW / 2 : x, 50, 10);
+        spawnSparkles(x === undefined ? worldW / 2 : x, 50 + safeTop, 10);
         if (i === keys.length - 1) after(0.25, () => { if (miniTask === t) over(); });
       });
     });

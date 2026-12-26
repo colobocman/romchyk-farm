@@ -1,5 +1,5 @@
 // Bump the version with every release: it is what makes phones fetch the new files.
-const CACHE = 'rf-v14';
+const CACHE = 'rf-v15';
 const FILES = [
   './', './index.html', './manifest.json', './icon.svg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png',
@@ -10,7 +10,7 @@ self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE)
       .then(function (cache) { return cache.addAll(FILES.map(function (f) {
-        return new Request(f, { cache: 'reload' }); // past the HTTP cache, or old files get into the new version
+        return new Request(f, { cache: 'no-cache' }); // ask the server about every file: nothing stale gets in, nothing unchanged is downloaded twice
       })); })
       .then(function () { return self.skipWaiting(); })
   );
