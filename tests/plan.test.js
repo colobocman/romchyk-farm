@@ -6,9 +6,9 @@ let n = 0, bad = 0;
 const check = (name, ok) => { n++; if (!ok) { bad++; console.log('FAIL: ' + name); } };
 const value = (x) => x.replace(/ /g, '').split('+').reduce((a, y) => a + y.split('−').reduce((m, z, i) => (i ? m - z : +z), 0), 0);
 const win = {}; new Function('window', read('letters-voice.js'))(win);
-const html = read('index.html'), keys = new Set();
+const html = ['index.html', 'errands.js', 'road.js'].map(read).join('\n'), keys = new Set();
 
-const goods = [...Plan.FOODS, 'flower', 'tool', 'parcel'];
+const goods = [...Plan.FOODS, 'flower', 'tool', 'parcel', 'milk', 'egg', 'wool', 'mail'];
 const total = (items) => items.reduce((a, i) => a + i.n, 0);
 let big = 0, numbers = 0; // скільки чисел понад десять показує гра
 const num = (list) => list.forEach((x) => { numbers++; if (+x > 10) big++; });
@@ -24,7 +24,7 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
   const orders = p.steps.filter((s) => s.type === 'order');
   check(w + ': три різні тваринки', new Set(orders.map((o) => o.animal)).size === 3 && orders[0].animal !== 'cow');
   check(w + ': на параді п’ятеро', new Set(p.march).size === 5 && orders.every((o) => p.march.includes(o.animal)));
-  check(w + ': п’ять сердець', p.steps.filter((s) => ['order', 'errand', 'hide', 'baby'].includes(s.type)).length === 5);
+  check(w + ': п’ять сердець', p.steps.filter((s) => ['order', 'errand', 'hide', 'baby', 'water'].includes(s.type)).length === 5);
   check(w + ': місія в кінці', p.steps.length === 8 && p.steps[7].finish && p.steps[7].type === p.finish && p.finish === Plan.FINISH[level % 4]);
   for (const s of p.steps) {
     [...(s.say || []), ...(s.ask || [])].forEach((k) => keys.add(k));
@@ -32,7 +32,7 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
     if (s.word) check(w + ': слово коротке й знайоме ' + s.word[0], Plan.words(diff).includes(s.word));
     if (s.type === 'order' || s.type === 'errand') {
       const all = total(s.items);
-      check(w + ': їжа', s.items.every((i) => i.n > 0 && (s.animal ? Plan.DIET[s.animal] : goods).includes(i.food)) && new Set(s.items.map((i) => i.food)).size === s.items.length);
+      check(w + ': їжа', s.items.every((i) => i.n > 0 && (s.animal ? Plan.DIET[s.animal] : goods).includes(i.food) || (s.kind === 'taxi' && /^who:./.test(i.food))) && new Set(s.items.map((i) => i.food)).size === s.items.length);
       check(w + ': скільки штук ' + all, all >= 2 && all <= 10);
       if (s.text) { example(w, s.text, all, diff); check(w + ': одна страва', s.items.length === 1); }
     }
@@ -45,11 +45,14 @@ for (let diff = 0; diff <= Plan.TOP; diff++) for (let level = 0; level < 200; le
       check(w + ': усе розвезено', total(s.stops.flatMap((x) => x.items)) === total(s.items) && new Set(s.stops.map((x) => x.want)).size === s.stops.length);
       if (s.kind === 'number') s.stops.forEach((x) => { example(w, x.text, x.want, diff); x.ask.forEach((k) => keys.add(k)); });
       if (s.kind === 'letter') s.stops.forEach((x) => check(w + ': перша літера ' + x.word[0], x.word[0][0] === x.want && Plan.words(diff).includes(x.word)));
+      if (s.kind === 'taxi') s.stops.forEach((x) => check(w + ': пасажир ' + x.want, x.word[0] === x.want && x.items[0].food === 'who:' + x.word[1] && Plan.words(diff).includes(x.word)));
       if (s.kind === 'name') check(w + ': є господар', s.houses.every((h) => h.who) && (diff > 1 || signs.every((x) => ['МАМА', 'ТАТО', 'БАБА', 'РОМЧИК'].includes(x))));
     } else if (s.type === 'hide') {
-      example(w, s.text, s.v, diff);
+      if (s.word) check(w + ': перша літера', s.word[0][0] === s.v && s.flags.every((f) => f.n === s.v || !s.word[0].includes(f.n)));
+      else example(w, s.text, s.v, diff);
       check(w + ': прапорці', s.flags.length === 4 && s.flags.filter((f) => f.n === s.v).length === 1 && new Set(s.flags.map((f) => f.food)).size === 4 && new Set(s.flags.map((f) => f.n)).size === 4);
-    } else if (s.type === 'baby') check(w + ': малюк', !!Plan.DIET[s.animal]);
+    } else if (s.type === 'water') s.pots.forEach((p) => { num([p.n]); check(w + ': краплинки ' + p.text, p.n >= 1 && p.n <= 4 && value(p.text) === p.n); });
+    else if (s.type === 'baby') check(w + ': малюк', !!Plan.DIET[s.animal]);
     else if (s.type === 'signs') {
       check(w + ': таблички', s.wrong.length === 3 && new Set([s.v, ...s.wrong]).size === 4);
       if (/\d/.test(s.v)) check(w + ': 1..25', [s.v, ...s.wrong].every((v) => +v >= 1 && +v <= 25));
@@ -85,7 +88,7 @@ for (const m of html.matchAll(/name: '([а-яіїєґ]+)', acc: '([^']+)'/g)) {
 for (const m of html.matchAll(/(?:clip|soundLine): '([^']+)'/g)) keys.add(m[1]);
 for (const m of html.matchAll(/(?:Letters|Voice)\.(?:say|clips)\((.*)/g)) for (const q of m[1].matchAll(/'([А-ЯІЇЄҐ][^'<]*(?:!|\?|\.\.\.))'/g)) if (!/А тепер ти|Склади слово!|^Що далі|^Поділи|<|\\|/.test(q[1])) keys.add(q[1]);
 // Ці записи ще попереду (tools/build_voice.py назве їх і сам додасть, щойно з'являться): доти гра показує їх мовчки.
-const LATER = ['Скільки всього на прилавку?', 'Машину завантажено! Їдемо!', 'Натисни на стрілку, їдемо в село!', 'Під яким прапорцем?', 'Слухай і повтори!', 'Хто там у коробці?', 'Баба!', 'Риба!', 'Жук!', 'Коза!', 'Сік!', 'Мед!', 'Гриб!', 'Сніг!', 'Відвези на базар...', 'Знайди літеру й відвези!', 'Відвези малюка до мами!', 'Прочитай, кому це!|Прочитай слово!'];
+const LATER = ['Дивись, село стало гарнішим!', 'Скільки всього на прилавку?', 'Машину завантажено! Їдемо!', 'Натисни на стрілку, їдемо в село!', 'Під яким прапорцем?', 'Слухай і повтори!', 'Хто там у коробці?', 'Баба!', 'Риба!', 'Жук!', 'Коза!', 'Сік!', 'Мед!', 'Гриб!', 'Сніг!', 'Відвези на базар...', 'Знайди літеру й відвези!', 'Відвези малюка до мами!', 'Прочитай, кому це!|Прочитай слово!'];
 const silent = [...keys].filter((k) => !k.split('|').some((x) => win.LETTER_CLIPS[x]) && !LATER.includes(k));
 check('усе озвучено: ' + silent.join(' | '), !silent.length);
 check('імен у записах немає', !Object.keys(win.LETTER_CLIPS).some((k) => /Ромч/.test(k)));

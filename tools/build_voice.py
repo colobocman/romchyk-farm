@@ -25,7 +25,7 @@ keys += ['Молодець!', 'Супер!', 'Чудово!', 'Смакота!',
          'Привіт! Ферма вже чекає!', 'Ходімо годувати тваринок!', 'Тваринки хочуть гостинців!', 'Ура! Усі тваринки ситі!', 'Ти нагодував усю ферму!',
          'Свято на фермі!', "П'ять тваринок нагодовано! Ура!", 'Граємо ще! Хто тепер голодний?', 'Подарунок!']
 # Errands: files are searched for whole phrases, so a new line in the game gets its recording by itself.
-for name in ('plan.js', 'errands.js', 'index.html'):
+for name in ('plan.js', 'errands.js', 'road.js', 'index.html'):
     for q in re.findall(r'''"([^"\n]*)"|'([^'\n]*)\'''', open(name, encoding='utf-8').read()):
         keys += [k for k in (q[0] or q[1]).split('|') if re.match('[А-ЯІЇЄҐ].*[а-яіїєґ].*[!?.]$', k)]
 keys += ['Трактор', 'Вантажівка', 'Пожежна машина', 'Поліцейська машина', 'Автобус', 'Чорний бус!', 'Червона гоночна', 'Мотоцикл!', 'Самокат!']

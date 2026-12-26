@@ -13,8 +13,14 @@ const GOODS = {
   parcel: { emoji: '📦' },
   ball: { emoji: '⚽' },
   bone: { emoji: '🦴' },
+  kitten: { emoji: '🐱' },
+  milk: { emoji: '🥛' },
+  egg: { emoji: '🥚' },
+  wool: { emoji: '🧶' },
+  mail: { emoji: '✉️' },
+  drop: { emoji: '💧' },
 };
-const thing = (key) => FOODS[key] || GOODS[key];
+const thing = (key) => FOODS[key] || GOODS[key] || { emoji: key.split(':')[1] }; // a passenger is 'who:🐱'
 
 function drawPiece(key, x, y, size, rot = 0, scl = 1) {
   const [kind, what] = key.split(':');
@@ -33,6 +39,8 @@ function drawPiece(key, x, y, size, rot = 0, scl = 1) {
       ctx.fillStyle = '#e09f00'; starPath(0, 0, 8); ctx.fill();
     }
     ctx.restore();
+  } else if (kind === 'who') {
+    drawEmoji(what, x, y, size, rot, scl);
   } else if (kind === 'baby') {
     const def = animalByKey(what).def;
     drawEmoji(def.baby || def.emoji, x, y, Math.round(size * 0.9), rot, scl);
@@ -115,16 +123,35 @@ function drawGuest() {
   drawShadow(p.x, p.y + 28, 34);
   if (t.type === 'baby') {
     const shake = Math.sin(game.time * 22) * Math.max(0, Math.sin(game.time * 2.4)) * 0.09;
+    // Now and then the little one looks out of the box; on harder levels only its voice is heard.
+    const peek = Save.data.diff < 4 ? clamp(Math.sin(game.time * 1.6) * 1.6, 0, 1) : 0;
+    if (peek) drawPiece('baby:' + t.animal, p.x, p.y - 4 - peek * 34 - jump, 46);
     drawEmoji('📦', p.x, p.y - jump, 62, shake);
-    const c = cloud(p, 74, 60);
-    drawEmoji('🎵', c.x, c.y, 38, Math.sin(game.time * 5) * 0.15);
+    const c = cloud({ x: p.x, y: p.y - 24 }, 104, 60); // it wants its mother
+    drawEmoji('🎵', c.x - 24, c.y, 34, Math.sin(game.time * 5) * 0.15);
+    ctx.fillStyle = '#ff5d8f'; heartPath(c.x + 24, c.y - 3, 17 + Math.sin(game.time * 5) * 2); ctx.fill();
+    if (Save.data.box < 2 && !t.going && !t.busy) drawHand({ x: p.x, y: p.y });
     return;
   }
-  drawEmoji('🐶', p.x, p.y - Math.abs(Math.sin(game.time * (t.over ? 7 : 2.2))) * (t.over ? 14 : 4) - jump, 60);
+  drawEmoji(t.who || '🐶', p.x, p.y - Math.abs(Math.sin(game.time * (t.over ? 7 : 2.2))) * (t.over ? 14 : 4) - jump, 60);
   if (t.over) { drawPiece(t.toy, p.x + 40, p.y + 14, 34); return; }
   const c = cloud(p, t.found ? 74 : 104, 60);
   drawPiece(t.toy, c.x - (t.found ? 0 : 20), c.y, 38);
   if (!t.found) label('?', c.x + 26, c.y + 2, 40, '#ff8c1a');
+  if (t.loaded && !t.going && Save.data.hide < 2) drawHand(p);
+}
+
+// Without words: the toy the dog dreams of hops from flag to flag. Is it here? Or here?
+function drawDream() {
+  const t = miniTask, k = (game.time * 1.1) % (t.flags.length + 2), i = Math.floor(k), f = smooth(clamp((k - i) * 1.5, 0, 1));
+  if (i >= t.flags.length || Save.data.hide > 2) return;
+  const at = (n) => { if (n < 0) return yardPos(); const q = PX(spotByFood(t.flags[n].food).def.pos); return { x: q.x + 14, y: q.y }; };
+  const a = at(i - 1), b = at(i);
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  const spr = emojiSprite(thing(t.toy).emoji, 34), box = spr.width / 2;
+  ctx.drawImage(spr, lerp(a.x, b.x, f) - box / 2, lerp(a.y, b.y, f) - Math.sin(f * Math.PI) * 60 - box / 2, box, box);
+  ctx.restore();
 }
 
 function drawFlag({ n, food }) {
@@ -151,26 +178,29 @@ function drawFlag({ n, food }) {
 function hideSpotTap(spot) {
   const t = miniTask, flag = t.flags.find((f) => f.food === spot.def.food), p = PX(spot.def.pos);
   if (t.found || !flag) return;
-  noteAnswer('math', `${t.text} = ${t.v}`, flag.n === t.v);
+  if (t.word) noteAnswer('letter', t.v, flag.n === t.v);
+  else noteAnswer('math', `${t.text} = ${t.v}`, flag.n === t.v);
+  const clip = t.word ? flag.n : flag.n + '!';
   if (flag.n !== t.v) {
     game.misses++;
     t.tries = (t.tries || 0) + 1;
     SFX.wrong();
     t.wob = { [flag.n]: 0.6 };
-    Letters.say([flag.n + '!', 'Ой, спробуй ще!']);
+    Letters.say([clip, 'Ой, спробуй ще!']);
     return;
   }
   t.found = true;
   t.busy = true;
   SFX.right();
-  Letters.say([flag.n + '!']);
+  Letters.say([clip]);
   drive(() => PX(spot.def.pos), () => {
     spotPop(spot);
     loadPiece(t.toy, p);
     t.loaded = true;
     t.busy = false;
     t.t = 0;
-    Voice.say('Відвези песикові!', { queue: true, clips: ['Відвези песикові...|Несемо гостинець!'] });
+    if (t.word) Voice.say('Відвези до мами!', { queue: true, clips: ['Відвези малюка до мами!|Несемо гостинець!'] });
+    else Voice.say('Відвези песикові!', { queue: true, clips: ['Відвези песикові...|Несемо гостинець!'] });
   });
 }
 
@@ -191,6 +221,7 @@ function guestTap() {
   drive(yardPos, () => {
     helper.cargo = [];
     t.busy = true;
+    learnt('hide');
     fly(t.toy, cargoPos(), { x: p.x + 40, y: p.y + 14 }, 0, () => {
       t.over = true;
       SFX.deliver();
@@ -202,6 +233,7 @@ function guestTap() {
 
 function takeBaby() {
   const t = miniTask;
+  learnt('box');
   t.going = true;
   drive(yardPos, () => {
     t.loaded = true;
@@ -237,6 +269,55 @@ function babyAnimalTap(an) {
 
 // The bubble shows the first of the two recordings, with the Ukrainian apostrophe.
 const shown = (clip) => clip.split('|')[0].replace(/'/g, 'ʼ');
+
+// Three buds: every tap is one drop from the vehicle, enough drops and the flower opens.
+const potPos = (i) => PX(DECOR.pots[i]);
+
+function potTap(i) {
+  const t = miniTask, pot = t.pots[i];
+  if (t.hand) { t.hand = false; learnt('pot'); }
+  if ((pot.asked || 0) >= pot.n) { SFX.giggle(); return; }
+  pot.asked = (pot.asked || 0) + 1;
+  t.t = 0;
+  SFX.tap();
+  drive(() => { const p = potPos(i); return { x: p.x + (helper.fx * worldW < p.x ? -74 : 74), y: p.y + 52 }; }, () => {
+    const p = potPos(i);
+    helper.dir = p.x > helperPos().x ? 1 : -1;
+    fly('drop', cargoPos(), { x: p.x, y: p.y }, 0, () => {
+      pot.got = (pot.got || 0) + 1;
+      SFX.splash();
+      spawnFloat(String(pot.got), p.x, p.y - 112, 56);
+      Letters.say([pot.got + '!']);
+      if (pot.got < pot.n) return;
+      SFX.right();
+      spawnHearts(p.x, p.y - 20, 6);
+      if (t.pots.every((q) => q.got === q.n)) { t.busy = true; after(0.8, () => { if (miniTask === t) endErrand(t.done, true); }); }
+    });
+  }, 40, 30);
+}
+
+function drawPots() {
+  const t = miniTask;
+  t.pots.forEach((pot, i) => {
+    const p = potPos(i), got = pot.got || 0, open = got >= pot.n;
+    if (!open && t.t > HELP_AFTER) drawGlow(p.x, p.y, 80, 0.9);
+    drawShadow(p.x, p.y + 30, 30);
+    ctx.strokeStyle = '#3f8f2f'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    const h = 12 + 26 * (got / pot.n);
+    ctx.beginPath(); ctx.moveTo(p.x, p.y + 10); ctx.lineTo(p.x, p.y + 6 - h); ctx.stroke();
+    if (open) drawEmoji('🌺', p.x, p.y - h - 4 - Math.abs(Math.sin(game.time * 3 + i)) * 4, 52);
+    else { ctx.fillStyle = '#ff8fab'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 2 - h, 8, 12, 0, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = '#c8643c';
+    ctx.beginPath(); ctx.moveTo(p.x - 27, p.y + 4); ctx.lineTo(p.x + 27, p.y + 4); ctx.lineTo(p.x + 19, p.y + 34); ctx.lineTo(p.x - 19, p.y + 34); ctx.closePath(); ctx.fill();
+    if (open) return;
+    const w = pot.text.length > 1 ? 104 : 68;
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#59b8e8'; ctx.lineWidth = 3.5;
+    rr(p.x - w / 2, p.y - 82, w, 36, 14); ctx.fill(); ctx.stroke();
+    label(pot.text, p.x - 13, p.y - 63, 26);
+    drawEmoji('💧', p.x + w / 2 - 18, p.y - 64, 22);
+  });
+  if (t.hand) drawHand(potPos(0));
+}
 
 // The errand on the farm is done: a heart, a few words, on we go.
 function endErrand(clip, clean) {
@@ -292,7 +373,7 @@ function roadTap() {
 
 // A round curtain closes, `fn` changes the scene, the curtain opens.
 const WIPE = 0.45;
-function wipe(fn) { game.wipe = { t: 0, fn }; }
+function wipe(fn) { if (!game.wipe) game.wipe = { t: 0, fn }; }
 
 function updateWipe(dt) {
   const w = game.wipe;
@@ -340,21 +421,23 @@ function goToVillage(e) {
   request = null;
   SFX.honk(helper.kind.horn);
   Voice.say('Їдемо!', { force: true, clips: ['Машину завантажено! Їдемо!'] });
-  wipe(() => {
-    game.place = 'village';
-    village = {
-      e, i: 0, t: 0, asked: 0, busy: true, tries: 0, noted: false,
-      houses: e.houses.map((h, i) => ({ ...h, i, wobT: 0, jumpT: 0, peek: 0, got: [] })),
-      trays: null, sacks: null,
-    };
-    if (e.kind === 'market') village.sacks = shuffle([e.v, ...e.wrong]).map((n, i) => ({ n, i, wobT: 0 }));
-    const p = villageStop();
-    helper.fx = 0;
-    helper.fy = p.y / worldH;
-    helper.dir = 1;
-    helper.target = null;
-    drive(villageStop, () => (e.kind === 'market' ? unload() : askStop()), 12, 12);
-  });
+  wipe(() => startRide(() => enterVillage(e)));
+}
+
+function enterVillage(e) {
+  game.place = 'village';
+  village = {
+    e, i: 0, t: 0, asked: 0, busy: true, tries: 0, noted: false,
+    houses: e.houses.map((h, i) => ({ ...h, i, wobT: 0, jumpT: 0, peek: 0, got: [] })),
+    trays: null, sacks: null,
+  };
+  if (e.kind === 'market') village.sacks = shuffle([e.v, ...e.wrong]).map((n, i) => ({ n, i, wobT: 0 }));
+  const p = villageStop();
+  helper.fx = 0;
+  helper.fy = p.y / worldH;
+  helper.dir = 1;
+  helper.target = null;
+  drive(villageStop, () => (e.kind === 'market' ? unload() : askStop()), 12, 12);
 }
 
 const stopNow = () => village.e.stops[village.i];
@@ -365,6 +448,7 @@ function askStop(again) {
   if (!again) { v.t = 0; v.asked = 0; v.noted = false; }
   if (e.kind === 'market') Voice.say(`${e.sum} = ?`, { force: true, clips: ['Скільки всього на прилавку?', ...e.ask] });
   else if (e.kind === 'number') Voice.say(`${s.text} = ?`, { force: true, clips: s.ask });
+  else if (e.kind === 'taxi') Voice.say('Де мій дім?', { force: true, clips: [FarmPlan.wordKey(s.word)].filter(Boolean) });
   else if (e.kind === 'letter') Voice.say('Яка перша літера?', { force: true, clips: [FarmPlan.wordKey(s.word), 'Яка перша літера?'].filter(Boolean) });
   else {
     // While the faces are in the windows the name is read aloud, later the child reads it alone.
@@ -408,7 +492,8 @@ function houseTap(h) {
       fly(key, cargoPos(), { x: door.x, y: door.y - 34 }, i * 0.16, () => {
         SFX.countDing(i + 1);
         if (i < keys.length - 1) return;
-        h.got = keys;
+        h.got = keys.filter((k) => !k.startsWith('who:'));
+        if (h.got.length && v.e.kind === 'name') { Save.data.gifts[h.label] = h.got[0]; Save.store(); }
         h.who = h.who || (s.word ? s.word[1] : NEIGHBOURS[h.i]);
         h.home = true;
         h.jumpT = 0.9;
@@ -457,7 +542,7 @@ function sackTap(s) {
     fly('coin', from, cargoPos(), 0.15 + i * 0.16, () => {
       helper.cargo.push('coin');
       SFX.countDing(i + 1);
-      if (i === +s.n - 1) endVillage();
+      if (i === +s.n - 1) after(0.8, openShop);
     });
   }
 }
@@ -467,7 +552,8 @@ function endVillage() {
   v.over = true;
   burstConfetti();
   after(0.7, () => { Letters.say([v.e.done]); bubble(shown(v.e.done)); });
-  after(4.4, () => wipe(() => {
+  if (v.e.kind !== 'market') after(1.6, growVillage);
+  after(v.e.kind === 'market' ? 4.4 : 5.4, () => wipe(() => {
     game.place = 'farm';
     village = null;
     confetti.length = 0;
@@ -477,12 +563,18 @@ function endVillage() {
     helper.fx = p.x / worldW;
     helper.fy = p.y / worldH;
     after(0.5, () => giveHeart(!v.tries));
-    after(1.8, nextStep);
+    if (v.bought) after(0.9, () => showUpgrade(v.bought));
+    after(v.bought ? 3 : 1.8, nextStep);
   }));
 }
 
 function villageTap(x, y) {
   const v = village;
+  if (!v.busy && v.shop) {
+    const s = nearest(v.shop, sackPos, x, y, 80);
+    if (s) buy(s);
+    return;
+  }
   if (!v.busy && v.sacks) {
     const s = nearest(v.sacks, sackPos, x, y, 74);
     if (s) { sackTap(s); return; }
@@ -533,16 +625,17 @@ function drawVillage() {
   ctx.setLineDash([26, 22]);
   rows.forEach((y) => { ctx.beginPath(); ctx.moveTo(0, y + ROAD_GAP + 15); ctx.lineTo(worldW, y + ROAD_GAP + 15); ctx.stroke(); });
   ctx.setLineDash([]);
+  drawVillageExtras(rows, sky);
   if (port && v.houses.length === 3) { drawEmoji('🌳', worldW * 0.68, worldH * 0.61, 100); drawEmoji('🌳', worldW * 0.86, worldH * 0.64, 76); }
 
   drawWeather();
   v.houses.forEach(drawHouse);
-  if (v.sacks) { drawStall(); if (!v.busy || v.paid) v.sacks.forEach(drawSack); }
+  if (v.sacks) { drawStall(); if (v.shop) v.shop.forEach(drawShopItem); else if (!v.busy || v.paid) v.sacks.forEach(drawSack); }
   drawHelper();
   drawFlights();
   drawHops();
   drawParticles();
-  if (!v.over && (!v.busy || v.e.stops.length)) drawVillageCard();
+  if (!v.over && !v.shop && (!v.busy || v.e.stops.length)) drawVillageCard();
 }
 
 function fitLabel(text, x, y, size, width, color) {
@@ -581,6 +674,12 @@ function drawHouse(h) {
     ctx.beginPath(); ctx.moveTo(11, -77); ctx.lineTo(35, -77); ctx.quadraticCurveTo(28, -48, 11, -40); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(63, -77); ctx.lineTo(39, -77); ctx.quadraticCurveTo(46, -48, 63, -40); ctx.closePath(); ctx.fill();
   }
+  if (Save.data.vil > 0) { // flowers under the window
+    ctx.fillStyle = '#8a5a2b'; rr(6, -27, 62, 11, 4); ctx.fill();
+    ['#ff5d8f', '#ffd000', '#c77dff', '#ff8c1a'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(15 + i * 15, -30, 6, 0, TAU); ctx.fill(); });
+  }
+  const gift = Save.data.gifts[h.label];
+  if (gift && !h.home) drawPiece(gift, 66, -4, 28); // what was brought here last time
   if (h.home) {
     const hop = Math.abs(Math.sin(h.jumpT * 7)) * 20;
     drawEmoji(h.who, -39, -26 - hop, 58);
@@ -646,7 +745,8 @@ function drawVillageCard() {
   const { e } = village, s = stopNow(), cells = [];
   if (e.kind === 'market') cells.push({ s: `${e.sum} = ?` });
   else if (s) {
-    if (e.kind === 'letter') {
+    if (e.kind === 'taxi') cells.push({ key: s.items[0].food, w: 56 }, { s: '➜', w: 50 }, { e: '🏠', w: 56 });
+    else if (e.kind === 'letter') {
       cells.push({ e: s.word[1], w: 56 });
       [...s.word[0]].forEach((c, i) => cells.push({ s: i ? c : '', slot: true, now: !i, w: 46 }));
     } else {
@@ -663,6 +763,7 @@ function drawErrandCard() {
   const { order, items } = request, cells = [];
   cells.push({ e: order.kind === 'market' ? '🛒' : '🏡', w: 52 });
   if (order.text) cells.push({ s: order.text }, { key: items[0].food, w: 52 });
+  else if (order.kind === 'taxi') items.forEach((i) => cells.push({ key: i.food, w: 56 }));
   else items.forEach((i, k) => cells.push({ s: '', w: k ? 26 : 8 }, { s: String(i.n), w: 32 }, { key: i.food, w: 50 }));
   paintCard(cells);
   if (request.hintLevel < 2 || !order.text) return;
@@ -677,12 +778,181 @@ function drawErrandCard() {
   }
 }
 
+/* ============================== What changes with every good deed ============================== */
+
+/* ---- the village: one thing more after every delivery ---- */
+
+const VILLAGE_GROWS = 6;
+
+function growVillage() {
+  if (Save.data.vil >= VILLAGE_GROWS) return;
+  Save.data.vil++;
+  Save.store();
+  village.fresh = 0.001;
+  SFX.right();
+  for (let i = 1; i < 6; i++) spawnSparkles(worldW * i / 6, worldH * (0.2 + (i % 2) * 0.12), 10);
+  Voice.say('Дивись, село стало гарнішим!', { queue: true });
+}
+
+// 1 flowers under the windows (in drawHouse), 2 lamps, 3 paths, 4 flags, 5 a balloon, 6 a rainbow
+function drawVillageExtras(rows, sky) {
+  const n = Save.data.vil, v = village;
+  if (n > 5) {
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath(); ctx.rect(0, 0, worldW, sky); ctx.clip();
+    ['#ff5d5d', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#b197fc'].forEach((c, i) => {
+      ctx.strokeStyle = c; ctx.lineWidth = 9;
+      ctx.beginPath(); ctx.arc(worldW * 0.72, sky + 60, 190 - i * 9, Math.PI, 0); ctx.stroke();
+    });
+    ctx.restore();
+  }
+  if (n > 4) {
+    const x = worldW * 0.17 + Math.sin(game.time * 0.3) * 20, y = sky * 0.62 + Math.sin(game.time * 0.8) * 5;
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - 14, y + 18); ctx.lineTo(x - 7, y + 40); ctx.moveTo(x + 14, y + 18); ctx.lineTo(x + 7, y + 40); ctx.stroke();
+    ctx.fillStyle = '#e63946'; ctx.beginPath(); ctx.arc(x, y, 26, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffd000'; ctx.beginPath(); ctx.ellipse(x, y, 10, 26, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#8a5a2b'; rr(x - 9, y + 38, 18, 13, 3); ctx.fill();
+  }
+  if (n > 2 && !v.sacks) v.houses.forEach((h) => {
+    const p = housePos(h);
+    ctx.fillStyle = '#e8d3a2';
+    ctx.beginPath(); ctx.moveTo(p.x - 66, p.y); ctx.lineTo(p.x - 12, p.y); ctx.lineTo(p.x - 2, p.y + ROAD_GAP - 18); ctx.lineTo(p.x - 76, p.y + ROAD_GAP - 18); ctx.closePath(); ctx.fill();
+  });
+  if (n > 3) {
+    const y = sky + 6, colors = ['#ff5d8f', '#ffd000', '#4cc9f0', '#80ed99'];
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    const at = (x) => y + Math.sin((x / worldW) * Math.PI) * 22;
+    ctx.beginPath(); for (let x = 0; x <= worldW; x += 20) ctx.lineTo(x, at(x)); ctx.stroke();
+    for (let x = 20, i = 0; x < worldW; x += 44, i++) { ctx.fillStyle = colors[i % 4]; ctx.beginPath(); ctx.moveTo(x - 12, at(x)); ctx.lineTo(x + 12, at(x)); ctx.lineTo(x, at(x) + 24); ctx.closePath(); ctx.fill(); }
+  }
+  if (n > 1) rows.forEach((y) => [0.02, 0.5, 0.98].forEach((fx) => {
+    if (rows.length > 1 && fx === 0.5) return; // the crossing is there
+    const x = clamp(fx * worldW, 14, worldW - 14), top = y + ROAD_GAP - 100;
+    if (v.houses.some((h) => Math.abs(housePos(h).x - x) < 90)) return;
+    ctx.fillStyle = '#4a4e69'; rr(x - 3.5, top, 7, 84, 3); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 226, 120, 0.4)'; ctx.beginPath(); ctx.arc(x, top - 6, 22, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(x, top - 6, 11, 0, TAU); ctx.fill();
+  }));
+}
+
+/* ---- the farm: something new for the money from the market ---- */
+
+const UPGRADES = { fence: '🌈', pond: '🦆', barn: '🚩', coop: '🐣', yard: '🌼', mill: '', lights: '💡', balloon: '🎈' };
+const has = (key) => Save.data.up.includes(key);
+const upgradePos = (key) => ({
+  fence: { x: worldW * 0.3, y: 22 }, lights: { x: worldW * 0.7, y: 40 }, pond: PX(DECOR.pond), barn: PX(DECOR.barn), coop: PX(DECOR.coop),
+  yard: PX(DECOR.helperHome), mill: PX(DECOR.mill), balloon: { x: PX(DECOR.barn).x + 34, y: PX(DECOR.barn).y - 74 },
+}[key]);
+
+function openShop() {
+  const v = village, left = Object.keys(UPGRADES).filter((k) => !has(k));
+  if (!left.length) { endVillage(); return; }
+  v.shop = shuffle(left).slice(0, 3).map((key, i) => ({ key, i, wobT: 0 }));
+  v.busy = false;
+  v.t = 0;
+  v.asked = 9; // a present is not a question
+  Voice.say('Обери прикрасу для ферми!', { force: true, clips: ['Обери прикрасу для ферми!|Подарунок!'] });
+}
+
+function buy(s) {
+  const v = village, from = sackPos(s);
+  v.busy = true;
+  v.shop = [s];
+  v.bought = s.key;
+  Save.data.up.push(s.key);
+  Save.store();
+  helper.cargo = [];
+  SFX.fanfare();
+  spawnSparkles(from.x, from.y, 18);
+  endVillage();
+}
+
+function showUpgrade(key) {
+  const p = upgradePos(key);
+  for (let i = -1; i < 2; i++) spawnSparkles(p.x + i * 40, p.y, 12);
+  SFX.right();
+  Letters.say(['Супер!']);
+}
+
+function drawShopItem(s) {
+  const p = sackPos(s), k = 1 + Math.sin(game.time * 4 + s.i) * 0.04;
+  drawGlow(p.x, p.y, 92, 0.8);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(k, k);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 5;
+  rr(-54, -54, 108, 108, 24); ctx.fill(); ctx.stroke();
+  if (s.key === 'mill') drawMill(0, 26, 0.72); else drawEmoji(UPGRADES[s.key], 0, 2, 68);
+  ctx.restore();
+}
+
+function drawMill(x, y, k) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(k, k);
+  ctx.fillStyle = '#f3e3c8';
+  ctx.beginPath(); ctx.moveTo(-24, 26); ctx.lineTo(-15, -40); ctx.lineTo(15, -40); ctx.lineTo(24, 26); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#a83232'; ctx.beginPath(); ctx.moveTo(-20, -38); ctx.lineTo(0, -60); ctx.lineTo(20, -38); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#8a5a2b'; rr(-8, 4, 16, 22, 4); ctx.fill();
+  ctx.translate(0, -36);
+  ctx.rotate(game.time * 0.9);
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = i % 2 ? '#4cc9f0' : '#fff'; ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
+    rr(-2, 5, 12, 34, 3); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// What is drawn over the buildings and the pond of the farm.
+function drawUpgrades() {
+  if (has('pond')) {
+    const p = PX(DECOR.pond);
+    for (const [x, y] of [[-58, 8], [50, 20]]) {
+      ctx.fillStyle = '#3f9d4c'; ctx.beginPath(); ctx.ellipse(p.x + x, p.y + y, 17, 9, 0, 0.3, TAU - 0.2); ctx.lineTo(p.x + x, p.y + y); ctx.fill();
+      ctx.fillStyle = '#ff8fab'; ctx.beginPath(); ctx.arc(p.x + x, p.y + y - 4, 6, 0, TAU); ctx.fill();
+    }
+    [0, 1].forEach((i) => drawEmoji('🐥', p.x + 34 + i * 22 + Math.sin(game.time * 0.8) * 6, p.y - 10 + i * 8 + Math.sin(game.time * 2 + i) * 2, 24));
+  }
+  if (has('barn')) {
+    const p = PX(DECOR.barn), w = Math.sin(game.time * 3) * 4;
+    ctx.fillStyle = '#7a4f24'; ctx.fillRect(p.x - 2, p.y - 100, 5, 42);
+    ctx.fillStyle = '#1e88e5'; ctx.beginPath(); ctx.moveTo(p.x + 3, p.y - 100); ctx.lineTo(p.x + 40, p.y - 97 + w); ctx.lineTo(p.x + 40, p.y - 85 + w); ctx.lineTo(p.x + 3, p.y - 87); ctx.fill();
+    ctx.fillStyle = '#ffd000'; ctx.beginPath(); ctx.moveTo(p.x + 3, p.y - 87); ctx.lineTo(p.x + 40, p.y - 85 + w); ctx.lineTo(p.x + 40, p.y - 73 + w); ctx.lineTo(p.x + 3, p.y - 74); ctx.fill();
+    ctx.fillStyle = '#ffe066'; for (const x of [-40, 24]) { rr(p.x + x, p.y - 14, 16, 16, 4); ctx.fill(); }
+  }
+  if (has('coop')) {
+    const p = PX(DECOR.coop);
+    ctx.fillStyle = '#fff';
+    for (const [x, y] of [[-28, -4], [28, -4], [-26, 20], [27, 20]]) { ctx.beginPath(); ctx.arc(p.x + x, p.y + y, 5, 0, TAU); ctx.fill(); }
+    drawEmoji('🐣', p.x, p.y + 20, 24);
+  }
+  if (has('mill')) { const p = PX(DECOR.mill); drawShadow(p.x, p.y + 26, 34); drawMill(p.x, p.y, 1); }
+  if (has('balloon')) {
+    const p = PX(DECOR.barn), x = p.x + 46 + Math.sin(game.time * 1.2) * 4;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x + 50, p.y - 22); ctx.lineTo(x, p.y - 58); ctx.stroke();
+    drawEmoji('🎈', x, p.y - 66, 38);
+  }
+  if (has('lights')) {
+    for (let x = 40, i = 0; x < worldW; x += 52, i++) {
+      ctx.fillStyle = ['#ff5d5d', '#ffe066', '#4dabf7', '#69db7c'][i % 4];
+      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(game.time * 3 + i * 1.7);
+      ctx.beginPath(); ctx.arc(x, 38, 6, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
 /* ============================== The next right tap (hints for tests) ============================== */
 
 function wantedPoint() {
   if (game.wipe || game.state !== 'playing' || feedAnim) return null;
+  if (ride) { const e = blocked(); return e && { x: clamp(eventX(e), 0, worldW), y: groundY() }; }
   if (village) {
     if (village.busy) return null;
+    if (village.shop) return sackPos(village.shop[0]);
     if (village.sacks) return sackPos(village.sacks.find((s) => s.n === village.e.v));
     const p = housePos(village.houses.find((h) => h.label === stopNow().want));
     return { x: p.x, y: p.y - 60 };
@@ -696,5 +966,6 @@ function wantedPoint() {
   const w = taskWant();
   if (w.sign) return signPos(miniTask.signs.find((s) => s.ch === w.sign && !s.taken));
   if (w.guest) return yardPos();
+  if (w.pot !== undefined) return w.pot < 0 ? null : potPos(w.pot);
   return PX((w.animal ? animalByKey(w.animal) : spotByFood(w.food)).def.pos);
 }

@@ -108,6 +108,7 @@
 <script src="vehicles.js"></script>
 <script src="plan.js"></script>
 <script src="errands.js"></script>
+<script src="road.js"></script>
 <script>
 'use strict';
 
@@ -206,6 +207,12 @@ const SPOTS = [
   // These are here only while an errand asks for them.
   { food: 'flower',  style: 'flowers', extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
   { food: 'parcel',  style: 'pile',    extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
+  { food: 'mail',    style: 'pile',    extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
+  { food: 'riders',  style: 'riders',  extra: true, pos: { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } } },
+  // Gifts of the animals themselves.
+  { food: 'milk',    style: 'from', from: 'cow',     extra: true, pos: { land: { x: 0.65, y: 0.56 }, port: { x: 0.62, y: 0.47 } } },
+  { food: 'wool',    style: 'from', from: 'sheep',   extra: true, pos: { land: { x: 0.42, y: 0.43 }, port: { x: 0.48, y: 0.35 } } },
+  { food: 'egg',     style: 'from', from: 'chicken', extra: true, pos: { land: { x: 0.77, y: 0.37 }, port: { x: 0.82, y: 0.34 } } },
   { food: 'tool',    style: 'tools',   extra: true, pos: { land: { x: 0.905, y: 0.55 }, port: { x: 0.88, y: 0.44 } } },
 ];
 
@@ -216,6 +223,10 @@ const DECOR = {
   sun:   { land: { x: 0.055, y: 0.10 }, port: { x: 0.09, y: 0.045 } },
   sunflowers: { land: { x: 0.545, y: 0.075 }, port: { x: 0.62, y: 0.025 } },
   helperHome: { land: { x: 0.47, y: 0.64 }, port: { x: 0.50, y: 0.59 } },
+  pots: [
+    { land: { x: 0.35, y: 0.63 }, port: { x: 0.31, y: 0.585 } }, { land: { x: 0.455, y: 0.63 }, port: { x: 0.50, y: 0.575 } }, { land: { x: 0.555, y: 0.62 }, port: { x: 0.69, y: 0.585 } },
+  ],
+  mill:  { land: { x: 0.185, y: 0.25 }, port: { x: 0.89, y: 0.60 } },
   yard:  { land: { x: 0.47, y: 0.58 }, port: { x: 0.50, y: 0.565 } },  // a guest, a box, a flower bed
   park:  { land: { x: 0.47, y: 0.73 }, port: { x: 0.50, y: 0.645 } },  // where the vehicle waits meanwhile
   road:  { land: { x: 0.36, y: 0.60 }, port: { x: 0.47, y: 0.79 } },   // the sign that points to the village
@@ -397,6 +408,8 @@ const SFX = {
   pop()     { noise({ len: 0.09, gain: 0.12, fStart: 1600, fEnd: 500 }); },
   munch()   { noise({ len: 0.08, gain: 0.14, fStart: 700, fEnd: 250 });
               noise({ at: 0.14, len: 0.08, gain: 0.12, fStart: 600, fEnd: 220 }); },
+  jump()    { tone({ freq: 300, freqEnd: 720, len: 0.22, type: 'sine', gain: 0.16 }); },
+  splash()  { noise({ len: 0.45, gain: 0.2, fStart: 2600, fEnd: 400 }); },
   giggle()  { [96, 100, 103].forEach((m, i) => tone({ freq: hz(m), at: i * 0.06, len: 0.09, gain: 0.1, type: 'sine' })); },
   fanfare() { [72, 76, 79, 84].forEach((m, i) =>
                 tone({ freq: hz(m), at: i * 0.13, len: i === 3 ? 0.6 : 0.14, gain: 0.16, type: 'square' }));
@@ -607,7 +620,7 @@ const game = {
   giftT: 0,           // time inside the gift scene
   giftSaid: false,
   fedList: [],        // the animals that walk in the parade, in order
-  place: 'farm',      // 'farm' | 'village', see errands.js
+  place: 'farm',      // 'farm' | 'road' | 'village', see errands.js and road.js
   wipe: null,         // the curtain between the two
 };
 
@@ -637,7 +650,8 @@ const Save = {
     d = d && typeof d === 'object' ? d : { vehicle: old };
     // `v: 3`: the levels became easier and start from the first words again; level and vehicle stay.
     const same = d.v === 3;
-    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, road: num(d.road, 9), share: num(d.share, 9), vehicle: num(d.vehicle, 1e6) };
+    return { v: 3, level: num(d.level, 1e6), diff: same ? num(d.diff, FarmPlan.TOP + 1) : 0, good: same ? num(d.good, 2) : 0, road: num(d.road, 9), share: num(d.share, 9), rides: num(d.rides, 1e6), hide: num(d.hide, 9), box: num(d.box, 9), pot: num(d.pot, 9),
+      vil: num(d.vil, 99), up: Array.isArray(d.up) ? d.up.filter((k) => k in UPGRADES) : [], gifts: d.gifts && typeof d.gifts === 'object' ? d.gifts : {}, vehicle: num(d.vehicle, 1e6) };
   })(),
   store() { try { localStorage.setItem('rf2_progress', JSON.stringify(this.data)); } catch (e) { /* private mode */ } },
 };
@@ -699,8 +713,8 @@ function clearPending() { pending = []; }
 
 const animalByKey = (key) => animals.find((a) => a.def.key === key);
 // The beds that are on the farm right now.
-const liveSpots = () => spots.filter((s) => !s.def.extra || (request && request.items.some((i) => i.food === s.def.food)));
-const spotByFood = (key) => spots.find((s) => s.def.food === key);
+const liveSpots = () => spots.filter((s) => !s.def.extra || (request && request.items.some((i) => i.food === s.def.food || (s.def.food === 'riders' && i.food.startsWith('who:')))));
+const spotByFood = (key) => spots.find((s) => s.def.food === (key.startsWith('who:') ? 'riders' : key));
 
 /* ============================== Particles ============================== */
 
@@ -775,7 +789,7 @@ function startRound() {
 const babies = (i) => (Save.data.level > i ? 1 : 0) + (Save.data.level > i + ANIMALS.length ? 1 : 0);
 
 function nextStep() {
-  if (game.state !== 'playing' || request || miniTask || village) return;
+  if (game.state !== 'playing' || request || miniTask || village || ride) return;
   const step = game.steps.shift();
   if (!step) startCelebration();
   else if (step.type === 'order' || step.type === 'errand') startOrder(step);
@@ -844,7 +858,13 @@ function mistake() {
 function onFoodTap(spot) {
   spotPop(spot);
   if (!request || feedAnim) return;
-  const key = spot.def.food, item = request.items.find((i) => i.food === key);
+  let key = spot.def.food;
+  if (key === 'riders') { // the next passenger gets in
+    const next = request.items.find((i) => !i.got && !request.queue.includes(i.food));
+    if (!next) { SFX.giggle(); return; }
+    key = next.food;
+  }
+  const item = request.items.find((i) => i.food === key);
   touchRequest();
   if (!item) {
     mistake();
@@ -864,6 +884,8 @@ const near = (p, q, rx, ry) => ((p.x - q.x) / rx) ** 2 + ((p.y - q.y) / ry) ** 2
 
 function onAnimalTap(an) {
   if (miniTask) { taskAnimalTap(an); return; }
+  const gives = liveSpots().find((s) => s.def.from === an.def.key);
+  if (gives) { an.jumpT = 0.45; onFoodTap(gives); return; }
   an.jumpT = 0.45;
   SFX.animal(an.def.key);
   if (!request || feedAnim) { maybeSayAnimal(an); return; }
@@ -901,7 +923,7 @@ function pickupFood() {
   spotPop(spotByFood(key));
   spawnSparkles(p.x, p.y, 8);
   spawnFloat(String(item.got), p.x, p.y - 30, 70);
-  Letters.say([item.got + '!']);
+  if (key.startsWith('who:')) Letters.say(['Поїхали!']); else Letters.say([item.got + '!']);
   // The first trips to the village: once everything is loaded, a hand shows the way.
   if (!request.animal && Save.data.road < 2 && request.items.every((i) => i.got === i.n)) {
     request.hand = true;
@@ -1009,6 +1031,7 @@ function startTask(step) {
   }
   if (t.type === 'share') { fillShare(); t.hand = Save.data.share < 2; }
   if (t.type === 'hide' || t.type === 'baby') parkHelper();
+  if (t.type === 'water') t.hand = Save.data.pot < 2;
   askTask(true);
 }
 
@@ -1029,12 +1052,13 @@ function askTask(force) {
     pattern: 'Що далі?',
     share: 'Поділи порівну!',
     hide: t.title,
+    water: t.title,
     baby: 'Хто там? Відвези малюка до мами!',
     lineup: t.down ? 'Від більшого до меншого!' : 'Від меншого до більшого!',
   }[t.type];
   if (t.type === 'baby') { SFX.animal(t.animal); Voice.say(line, { force, clips: [t.asked ? 'Хто там у коробці?' : '', WHO_SAID[t.animal], 'Відвези малюка до мами!'] }); return; }
-  if (t.type === 'hide' && t.found) { bubble('Відвези песикові!'); return; }
-  if (t.type === 'hide') { Voice.say(line, { force, clips: t.asked ? t.ask : t.say }); if (!t.asked) Letters.queue(['Під яким прапорцем?', ...t.ask]); return; }
+  if (t.type === 'hide' && t.found) { bubble(t.word ? 'Відвези до мами!' : 'Відвези песикові!'); return; }
+  if (t.type === 'hide') { Voice.say(line, { force, clips: t.asked || t.word ? t.ask : t.say }); if (!t.asked && !t.word) Letters.queue(['Під яким прапорцем?', ...t.ask]); return; }
   Voice.say(line, { force, clips: t.say || { pattern: ['Далі йде...'], share: ['Поділи порівну!|Тваринки хочуть гостинців!'], lineup: [(t.down ? 'Від більшого до меншого!' : 'Від меншого до більшого!') + '|Порахуймо тваринок!'] }[t.type] });
 }
 
@@ -1072,6 +1096,7 @@ function taskWant() {
     case 'pattern': return { food: t.list[t.shown + t.i] };
     case 'hide': return t.found ? { guest: true } : { food: t.flags.find((f) => f.n === t.v).food };
     case 'baby': return { animal: t.animal };
+    case 'water': return { pot: t.pots.findIndex((p) => (p.asked || 0) < p.n) };
     case 'lineup': return { animal: t.labels.find((l) => l.n === t.order[t.i]).animal };
     default: return { animal: t.animals.reduce((a, b) => (t.given[b] < t.given[a] ? b : a)) };
   }
@@ -1420,9 +1445,14 @@ function onTap(x, y) {
     return;
   }
   if (game.wipe) return;
+  if (ride) { rideTap(x, y); return; }
   if (village) { villageTap(x, y); return; }
   if (miniTask && signTap(x, y)) return;
   if (request && !request.animal && dist(x, y, roadPos().x, roadPos().y) < 56) { roadTap(); return; }
+  if (miniTask && miniTask.type === 'water' && !miniTask.busy) {
+    const i = miniTask.pots.findIndex((p, k) => dist(x, y, potPos(k).x, potPos(k).y - 24) < 58);
+    if (i >= 0) { potTap(i); return; }
+  }
   if (guestOn() && dist(x, y, yardPos().x, yardPos().y) < 56) { guestTap(); return; }
   if (vehicleTap(x, y)) return;
   const an = hitAnimal(x, y);
@@ -1473,11 +1503,12 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if ((e.code === 'Space' || e.code === 'Enter') && game.state === 'playing') { // the same as a tap on what is next to the vehicle
     const p = helperPos(), o = nearest([...animals, ...liveSpots()], (q) => PX(q.def.pos), p.x, p.y, 120);
-    if (o) { const q = PX(o.def.pos); onTap(q.x, q.y); }
+    if (ride) rideTap(0, 0); // jump
+    else if (village) { /* a tap is needed there */ } else if (o) { const q = PX(o.def.pos); onTap(q.x, q.y); }
     e.preventDefault();
     return;
   }
-  if (village || game.wipe) return;
+  if (village || ride || game.wipe) return;
   const dir = KEYMAP[e.code];
   if (dir) { helper.keys[dir] = true; helper.target = null; if (request) request.queue = []; e.preventDefault(); }
 });
@@ -1655,6 +1686,7 @@ function update(dt) {
     return;
   }
 
+  if (ride) { updateRide(dt); return; }
   updateHelper(dt);
   if (village) { updateVillage(dt); return; }
   updateHints(dt);
@@ -1786,6 +1818,11 @@ function drawBackground() {
   ctx.beginPath();
   ctx.ellipse(home.x, home.y + 8, 105, 52, 0, 0, TAU);
   ctx.fill();
+  if (has('yard')) for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * TAU;
+    ctx.fillStyle = ['#fff', '#ffd000', '#ff8fab'][i % 3];
+    ctx.beginPath(); ctx.arc(home.x + Math.cos(a) * 108, home.y + 8 + Math.sin(a) * 54, 6, 0, TAU); ctx.fill();
+  }
 
   // Fence along the very top.
   ctx.strokeStyle = '#b07a4a';
@@ -1795,7 +1832,10 @@ function drawBackground() {
   ctx.moveTo(0, 28); ctx.lineTo(worldW, 28);
   ctx.stroke();
   ctx.fillStyle = '#9a6536';
-  for (let x = 14; x < worldW; x += 64) ctx.fillRect(x, 8, 8, 28);
+  for (let x = 14, i = 0; x < worldW; x += 64, i++) {
+    if (has('fence')) ctx.fillStyle = ['#ff5d5d', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#b197fc'][i % 6];
+    ctx.fillRect(x, 8, has('fence') ? 12 : 8, 28);
+  }
 }
 
 function drawPond() {
@@ -1992,6 +2032,12 @@ function drawSpot(spot) {
   } else if (st === 'pile') {
     drawShadow(0, 24, 54);
     [[-24, 6], [24, 6], [0, -24]].forEach(([x, y]) => drawEmoji(spot.food.emoji, x, y, 46, 0, pop));
+  } else if (st === 'riders') { // those who have not got in yet
+    const left = request.items.filter((i) => !i.got);
+    left.forEach((i, k) => { const x = (k - (left.length - 1) / 2) * 54; drawShadow(x, 26, 24); drawPiece(i.food, x, -Math.abs(Math.sin(game.time * 3 + k)) * 6, 50, 0, pop); });
+  } else if (st === 'from') {
+    ctx.restore();
+    return; // drawn next to the animal, see drawAnimal
   } else if (st === 'tools') { // lie in front of the barn
     ctx.fillStyle = '#c08038';
     rr(-46, 16, 92, 34, 8); ctx.fill();
@@ -2038,6 +2084,12 @@ function drawAnimal(a) {
   const counted = place >= 0 && place < game.celebCount;
   const scl = a.fedT > 0 ? 1.08 : counted ? 1.08 + a.jumpT * 0.5 : 1;
   drawEmoji(a.def.emoji, p.x, y, 60, chew, scl);
+  const gives = liveSpots().find((s) => s.def.from === a.def.key);
+  if (gives) {
+    if (spotHint(gives)) drawGlow(p.x, p.y, 85, 0.7);
+    const c = cloud(p, 66, 54);
+    drawPiece(gives.def.food, c.x, c.y, 36, Math.sin(game.time * 4) * 0.12);
+  }
   if (counted) drawOutlinedText(String(paradeNumber(place)), p.x, y - 54 - a.jumpT * 24, 40 + a.jumpT * 50);
 }
 
@@ -2123,7 +2175,7 @@ function drawCargo(x, y, foods) {
 
 // What is on board, in numbers, under the vehicle.
 function drawLoad(p) {
-  const keys = [...new Set(helper.cargo)].filter((k) => !/:|ball|bone/.test(k)); // a letter or a toy is not counted
+  const keys = [...new Set(helper.cargo)].filter((k) => !/:|ball|bone|kitten|coin/.test(k)); // a letter or a toy is not counted
   if (!keys.length) return;
   const w = keys.length * 58 + 12, x = clamp(p.x, w / 2 + 6, worldW - w / 2 - 6), y = Math.min(p.y + 52, worldH - 22);
   ctx.fillStyle = 'rgba(43, 45, 66, 0.82)';
@@ -2308,7 +2360,7 @@ function drawParticles() {
       ctx.fill();
     } else if (p.type === 'spark') {
       ctx.fillStyle = p.color;
-      starPath(p.x, p.y, p.r);
+      if (p.drop) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.7, 0, TAU); } else starPath(p.x, p.y, p.r);
       ctx.fill();
     } else if (p.type === 'ripple') {
       ctx.strokeStyle = '#fff';
@@ -2364,6 +2416,7 @@ function drawHUD() {
 function drawTask() {
   const t = miniTask;
   if (t.signs) t.signs.forEach(drawSign);
+  if (t.type === 'water') drawPots();
   if (t.type === 'share') {
     t.animals.forEach((key) => {
       const n = t.given[key], cols = Math.min(4, Math.max(2, n)), rows = Math.max(1, Math.ceil(n / 4));
@@ -2409,8 +2462,8 @@ function drawCard() {
   if (t.type === 'signs' && t.text) cells.push({ s: t.busy && t.landed ? t.done : t.text });
   else if (t.type === 'signs') { if (t.pic) cells.push({ e: t.pic, w: 56 }); slots(t.landed ? t.slots.map((c, i) => (i === t.now ? t.v : c)) : t.slots, t.landed ? -1 : t.now, t.pic ? 46 : 58); }
   else if (t.type === 'word') { cells.push({ e: t.word[1], w: 56 }); slots(t.word[0].split('').map((c, i) => (i < t.i ? c : '')), t.i, 46); cells.forEach((c, i) => { c.faint = i > t.landed; }); }
-  else if (t.type === 'hide') { if (t.found) return; cells.push({ key: t.toy, w: 52 }, { s: t.text + ' = ' }, { e: '🚩', w: 50 }); }
-  else if (t.type === 'baby') return;
+  else if (t.type === 'hide') { if (t.found) return; if (t.word) { cells.push({ e: t.word[1], w: 56 }); slots([...t.word[0]].map((c, i) => (i ? c : '')), 0, 46); } else cells.push({ key: t.toy, w: 52 }, { s: t.text + ' = ' }, { e: '🚩', w: 50 }); }
+  else if (t.type === 'baby' || t.type === 'water') return;
   else if (t.type === 'echo') { cells.push({ e: t.busy ? '👂' : '👆', w: 56 }); slots(t.list.map((k, i) => (i < t.i ? animalByKey(k).def.emoji : '')), t.i, t.list.length > 4 ? 43 : 50); }
   else if (t.type === 'pattern') t.list.forEach((k, i) => cells.push(i < t.shown + t.landed ? { e: FOODS[k].emoji, w: 40, at: i } : { s: '', slot: true, now: i === t.shown + t.landed, w: 44, at: i }));
   else if (t.type === 'lineup') slots(t.order.map((n, i) => (i < t.i ? String(n) : '')), t.i, 58);
@@ -2467,8 +2520,8 @@ function paintCard(cells) {
 
 function render() {
   ctx.clearRect(0, 0, worldW, worldH);
-  if (village) {
-    drawVillage();
+  if (village || ride) {
+    if (ride) drawRide(); else drawVillage();
     drawFloats();
     drawWipe();
     return;
@@ -2483,8 +2536,9 @@ function render() {
   drawWeather();
   drawBuilding('coop');
   drawBuilding('barn');
+  drawUpgrades();
   for (const s of liveSpots()) drawSpot(s);
-  if (miniTask && miniTask.type === 'hide' && !miniTask.found) miniTask.flags.forEach(drawFlag);
+  if (miniTask && miniTask.type === 'hide' && !miniTask.found) { miniTask.flags.forEach(drawFlag); if (!miniTask.tries) drawDream(); }
   if (request && !request.animal) drawRoadSign();
   drawPathHint();
 
@@ -2500,7 +2554,7 @@ function render() {
   if (request && request.animal && !feedAnim) drawThoughtBubble(request);
   if (miniTask) drawTask();
   if (request && request.hand && !request.queue.length) drawHand(roadPos());
-  if (miniTask && miniTask.hand) drawHand(PX(animalByKey(miniTask.animals[0]).def.pos));
+  if (miniTask && miniTask.hand && miniTask.animals) drawHand(PX(animalByKey(miniTask.animals[0]).def.pos));
   drawFeedAnim();
   drawHops();
   if (!miniTask || !miniTask.busy) drawFlights(); // those to the board fly over it
@@ -2626,9 +2680,9 @@ window.RF = {
   // Start a certain step now: RF.start('errand', 'market', 2).
   start(type, kind, diff = 0, turn = 0) {
     const P = FarmPlan, d = diff, any = Math.random;
-    clearPending(); request = null; miniTask = null; village = null; trips = []; flights = []; helper.cargo = []; game.place = 'farm'; game.wipe = null;
+    clearPending(); request = null; miniTask = null; village = null; ride = null; trips = []; flights = []; helper.cargo = []; game.place = 'farm'; game.wipe = null;
     game.steps.unshift(type === 'errand' ? P.errand(kind, d, turn, any) : type === 'order' ? P.order(kind, 'pig', d, any) : type === 'echo' ? P.echo(3, any)
-      : type === 'lineup' ? P.lineup(game.fedList.map((a) => a.def.key), d, any) : type === 'baby' ? P.baby(any) : type === 'hide' ? P.hide(d, turn, any) : P[type](d, any));
+      : type === 'lineup' ? P.lineup(game.fedList.map((a) => a.def.key), d, any) : type === 'baby' ? P.baby(any) : type === 'hide' ? P.hide(d, turn, any) : type === 'water' ? P.water(d, any) : P[type](d, any));
     nextStep();
   },
   step(ms) {

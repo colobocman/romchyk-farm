@@ -108,6 +108,7 @@
    * name    presents, the houses are signed МАМА, ТАТО, БАБА...
    * letter  parcels, a house for every first letter
    * number  parcels with a sum, the houses are numbered
+   * taxi    passengers go home: read the word under the roof
    * market  sell several foods and count them all together
    * `stops` go one after another: what is handed over and the sign of the right house. */
   const PEOPLE = ['МАМА', 'ТАТО', 'БАБА', 'РОМЧИК'], BEASTS = ['КІТ', 'ПЕС', 'ЛЕВ', 'ЛИС', 'СОВА', 'СЛОН', 'ВОВК'];
@@ -118,6 +119,10 @@
     { to: ['ТАТО'], foods: ['tool'], text: 'Тато просить інструменти!', say: ['Тато просить привезти інструменти з гаража!'], done: 'Інструменти в тата! Майструємо разом!' },
     { to: ['БАБА'], foods: ['potato', 'cabbage', 'carrot'], text: 'Баба варить борщ!', say: ['Бабуся просить зібрати врожай на городі!'], done: 'Врожай зібрано! Буде смачний борщ!' },
     { gifts: true, foods: ['apple', 'carrot', 'corn'], text: 'Відвези гостинці!', say: ['Несемо гостинець!'], done: 'Дякуємо за гостинець!' },
+    { to: ['МАМА'], foods: ['egg'], text: 'Збери яєчка для мами!', say: ['Збери яєчка для мами!|Несемо гостинець!'], done: 'Дякуємо за яєчка!|Дякуємо за гостинець!' },
+    { to: ['БАБА'], foods: ['mail'], text: 'Відвези бабі листи!', say: ['Відвеземо бабусі листа!'], done: 'Лист доставлено! Бабуся радіє!' },
+    { to: ['БАБА'], foods: ['milk'], text: 'Відвези бабі молоко!', say: ['Відвези бабі молоко!|Несемо гостинець!'], done: 'Дякуємо за молоко!|Дякуємо за гостинець!' },
+    { to: ['БАБА'], foods: ['wool'], text: 'Відвези бабі вовну!', say: ['Відвези бабі вовну!|Несемо гостинець!'], done: "Баба зв'яже теплі шкарпетки!|Дякуємо за гостинець!" },
     { to: ['БАБА'], foods: ['cabbage', 'corn', 'carrot'], text: 'Баба готує салат!', say: ['Веземо овочі з ферми до бабусі!'], done: 'Овочі в бабусі! Буде салат!' },
   ];
   const street = (want, pool, diff, rng) => shuffled([...want, ...shuffled(pool.filter((x) => !want.includes(x)), rng).slice(0, Math.max(0, (diff < 3 ? 3 : 4) - want.length))], rng);
@@ -140,6 +145,13 @@
       return Object.assign(e, { title: 'Відвези врожай на базар!', say: ['Збери врожай!', 'Відвези на базар...'], done: 'На базарі всі раді!|Оце так!', sum: nums.join(' + '), ask: spoken(nums), v: String(v), wrong: near(v, 1, 2, rng) });
     }
     const n = diff < 2 ? 2 : 3;
+    if (kind === 'taxi') {
+      const all = Plan.words(diff).filter((w) => PEOPLE.includes(w[0]) || BEASTS.includes(w[0]) || w[0] === 'КОЗА'), riders = shuffled(all, rng).slice(0, n);
+      e.items = riders.map((w) => ({ food: 'who:' + w[1], n: 1 }));
+      e.stops = riders.map((w, i) => ({ items: [e.items[i]], word: w, want: w[0] }));
+      e.houses = street(riders.map((w) => w[0]), all.map((w) => w[0]), diff, rng).map((label) => ({ label }));
+      return Object.assign(e, { title: 'Відвези пасажирів додому!', say: ['Забери пасажирів!'], done: 'Усі пасажири на місцях! Дякують водію!' });
+    }
     e.items = [{ food: 'parcel', n }];
     if (kind === 'letter') {
       const seen = new Set(), words = shuffled(Plan.words(diff), rng).filter((w) => !seen.has(w[0][0]) && seen.add(w[0][0])).slice(0, n);
@@ -161,13 +173,25 @@
   /* ---- Errands on the farm itself. ---- */
   /* the dog's toy lies under a flag with the right number */
   Plan.hide = function (diff, turn, rng) {
+    if (turn % 3 === 1) { // a kitten under the first letter of a word
+      const w = freshWord(Plan.words(diff), rng), v = w[0][0], beds = shuffled(Plan.FOODS, rng);
+      return {
+        type: 'hide', toy: 'kitten', who: '🐈', title: 'Знайди кошеня!', say: [], ask: [Plan.wordKey(w), 'Яка перша літера?'].filter(Boolean), done: 'Кошеня врятовано! Воно муркоче: няв!',
+        text: '', word: w, v, flags: shuffled([v, ...others(w[0], 3, rng)], rng).map((n, i) => ({ n, food: beds[i] })),
+      };
+    }
     const v = int(3, [6, 8, 10, 10, 10, 10][diff], rng), nums = parts(v, diff > 3 && v > 4 ? 3 : 2, rng);
     const flags = shuffled([String(v), ...near(v, 1, 3, rng)], rng), beds = shuffled(Plan.FOODS, rng);
-    const toy = turn % 2 ? { toy: 'bone', title: 'Песик закопав кісточку!', say: ['Песик закопав кісточку в полі! Знайдімо її!'], done: 'Кісточка знайшлася! Песик гризе щасливий!' }
+    const toy = turn % 3 ? { toy: 'bone', title: 'Песик закопав кісточку!', say: ['Песик закопав кісточку в полі! Знайдімо її!'], done: 'Кісточка знайшлася! Песик гризе щасливий!' }
       : { toy: 'ball', title: 'Песик загубив мʼячик!', say: ["Песик загубив свій м'ячик! Допоможи знайти!"], done: "М'ячик знайшовся! Песик стрибає від щастя!" };
     return { type: 'hide', ...toy, text: nums.join(' + '), ask: spoken(nums), v: String(v), flags: flags.map((n, i) => ({ n, food: beds[i] })) };
   };
   /* somebody small sits in a box and calls its mother */
+  /* three buds, each wants its own number of drops */
+  Plan.water = (diff, rng) => ({
+    type: 'water', title: 'Полий квіти!', say: ['Полий квіти!'], done: 'Квіти политі! Як гарно пахнуть!',
+    pots: [0, 0, 0].map(() => { const n = int(diff < 2 ? 1 : 2, 3 + (diff > 3), rng); return { n, text: diff < 2 ? String(n) : parts(n, 2, rng).join(' + ') }; }),
+  });
   Plan.baby = (rng) => ({ type: 'baby', animal: one(Object.keys(Plan.DIET), rng) });
 
   /* ---- One question, the answers stand on wooden signs. ---- */
@@ -237,8 +261,8 @@
   };
 
   Plan.FINISH = ['lineup', 'word', 'share', 'echo'];
-  Plan.VILLAGE = ['name', 'market', 'name', 'letter', 'number'];
-  Plan.NEAR = ['hide', 'baby', 'hide', 'baby', 'market'];
+  Plan.VILLAGE = ['name', 'market', 'taxi', 'name', 'letter', 'name', 'number'];
+  Plan.NEAR = ['hide', 'baby', 'water', 'hide', 'market', 'baby'];
   /* A round: three animals, a trip to the village, an errand on the farm, two puzzles, one mission before the parade. */
   Plan.create = function (level, diff, last, rng) {
     rng = rng || Math.random;
@@ -247,17 +271,17 @@
     if (who[0] === last) who.push(who.shift());
     who = who.slice(0, 5); // three are fed, all five march
     const kinds = shuffled(ORDERS[diff], rng), orders = kinds.map((k, i) => Plan.order(k, who[i], diff, rng));
-    const finish = Plan.FINISH[level % Plan.FINISH.length], cycle = Math.floor(level / 5), far = Plan.VILLAGE[level % 5];
+    const finish = Plan.FINISH[level % Plan.FINISH.length], far = Plan.VILLAGE[level % 7], story = Math.floor(level / 7) * 3 + (level % 7 >> 1);
     const quiz = [() => Plan.missing(diff, rng), () => Plan.sum(diff, rng), () => Plan.row(diff, rng)];
     const play = ['pattern', 'echo', 'share', 'word'].filter((k) => k !== finish);
     const make = (k, big) => (k === 'lineup' ? Plan.lineup(who, diff, rng)
       : k === 'echo' ? Plan.echo(3 + (diff >> 1) + (big ? 1 : 0), rng)
       : k === 'word' ? Plan.word(diff, rng) : k === 'share' ? Plan.share(diff, rng) : Plan.pattern(diff, rng));
-    const close = Plan.NEAR[level % 5];
+    const spot = level % 6, close = Plan.NEAR[spot] === far ? 'water' : Plan.NEAR[spot];
     return {
       finish, march: who,
-      steps: [orders[0], Plan.errand(far, diff, cycle * 2 + (level % 5 ? 1 : 0), rng), quiz[level % 3](), orders[1],
-        close === 'hide' ? Plan.hide(diff, level >> 1, rng) : close === 'baby' ? Plan.baby(rng) : Plan.errand(close, diff, 0, rng),
+      steps: [orders[0], Plan.errand(far, diff, story, rng), quiz[level % 3](), orders[1],
+        close === 'hide' ? Plan.hide(diff, Math.floor(level / 6) * 2 + (spot ? 1 : 0), rng) : close === 'water' ? Plan.water(diff, rng) : close === 'baby' ? Plan.baby(rng) : Plan.errand(close, diff, 0, rng),
         make(play[level % play.length]), orders[2], Object.assign(make(finish, true), { finish: true })],
     };
   };
